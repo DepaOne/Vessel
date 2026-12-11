@@ -1,5 +1,6 @@
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -11,22 +12,28 @@
             margin: 0 auto;
             padding: 20px;
         }
+
         .input-group {
             margin-bottom: 20px;
         }
+
         label {
             display: inline-block;
             width: 120px;
         }
-        input[type="number"], input[type="range"] {
+
+        input[type="number"],
+        input[type="range"] {
             width: 200px;
         }
+
         #container {
-           
+
             margin-top: 20px;
         }
     </style>
 </head>
+
 <body>
     <h1>Cylindrical Container Calculator</h1>
     <div class="input-group">
@@ -80,10 +87,10 @@
                 const oldHeight = parseFloat(heightSlider.value);
                 const oldDiameter = parseFloat(diameterSlider.value);
                 const oldVolume = (Math.PI * Math.pow(oldDiameter / 20, 2) * oldHeight / 10);
-            
+
                 const newVolume = parseFloat(volumeInput.value);
                 const volumeScaleRatio = newVolume / oldVolume;
-                const dimensionScaleRatio = Math.pow(volumeScaleRatio, 1/3);
+                const dimensionScaleRatio = Math.pow(volumeScaleRatio, 1 / 3);
                 heightSlider.value = (oldHeight * dimensionScaleRatio).toFixed(1);
                 diameterSlider.value = (oldDiameter * dimensionScaleRatio).toFixed(1);
             }
@@ -103,19 +110,19 @@
             const scale = 250 / maxDimension;
 
             svg.innerHTML = '';
-            
+
             // Create a path for the cylinder with closed bottom and open top
             const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
             const x = (300 - diameterMm * scale) / 2;
             const bottomY = 280; // Fixed bottom position
             const topY = bottomY - heightMm * scale;
             const width = diameterMm * scale;
-            
+
             const d = `M ${x},${topY} ` +        // Start at top-left
-                      `V ${bottomY} ` +          // Draw left side down
-                      `H ${x + width} ` +        // Draw bottom
-                      `V ${topY}`;               // Draw right side up
-            
+                `V ${bottomY} ` +          // Draw left side down
+                `H ${x + width} ` +        // Draw bottom
+                `V ${topY}`;               // Draw right side up
+
             path.setAttribute('d', d);
             path.setAttribute('fill', 'none');
             path.setAttribute('stroke', 'black');
@@ -131,4 +138,5 @@
         updateContainer();
     </script>
 </body>
+
 </html>
