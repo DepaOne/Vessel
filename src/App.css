@@ -58,6 +58,27 @@ body {
   margin-bottom: 20px;
 }
 
+.capacity-readout {
+  margin: -14px 0 20px;
+  color: var(--text);
+  font-size: 11px;
+}
+
+.render-mode-options {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: center;
+  column-gap: 4px;
+}
+
+.render-mode-options label {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin: 0 !important;
+  white-space: nowrap;
+}
+
 .slider-with-input label {
   display: block;
   margin-bottom: 5px;

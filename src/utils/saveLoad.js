@@ -1,4 +1,4 @@
-export const FILE_VERSION = 1;
+export const FILE_VERSION = 5;
 export const FILE_TYPE = 'vessel-project';
 
 export function serializeProject(state) {
@@ -7,12 +7,13 @@ export function serializeProject(state) {
     customProfile, // e.g. { type:'svg-path', d: 'M...' }
     mirror = true,
     lockRight = true,
+    preserveProfileProportions = true,
 
     // dimensions
-    volume, height, diameter, thickness,
+    volume, height, diameter, thickness, fillLevel = 90, rimRadius = 0,
 
     // view
-    activeView, zoom, showMesh, viewport,
+    activeView, zoom, renderMode, showFillLine, viewport,
 
     // material
     opacity, metalness, materialRoughness, flatShading,
@@ -28,10 +29,10 @@ export function serializeProject(state) {
     profile: {
       representation: customProfile?.type || 'svg-path',
       data: customProfile || null, // keep object so we can extend later
-      mirror, lockRight,
+      mirror, lockRight, preserveProfileProportions,
     },
-    dimensions: { volume, height, diameter, thickness },
-    view: { activeView, zoom, showMesh, viewport },
+    dimensions: { volume, height, diameter, thickness, fillLevel, rimRadius, volumeMode: 'usable' },
+    view: { activeView, zoom, renderMode, showFillLine, viewport },
     material: {
       opacity,
       metalness,
@@ -54,23 +55,31 @@ export function deserializeProject(json) {
   const view = json.view || {};
   const mat = json.material || {};
   const theme = json.theme || {};
+  const fillLevel = Math.min(100, Math.max(1, numOr(dims.fillLevel, 90)));
+  const storedVolume = numOr(dims.volume, 1000);
 
   return {
     // profile
     customProfile: prof.data || null,
     mirror: !!prof.mirror,
     lockRight: prof.lockRight !== false,
+    preserveProfileProportions: prof.preserveProfileProportions !== false,
 
     // dimensions
-    volume: numOr(dims.volume, 1000),
+    volume: dims.volumeMode === 'usable' ? storedVolume : storedVolume * fillLevel / 100,
     height: numOr(dims.height, 100),
     diameter: numOr(dims.diameter, 110),
     thickness: numOr(dims.thickness, 1),
+    fillLevel,
+    rimRadius: Math.min(10, Math.max(0, numOr(dims.rimRadius, 0))),
 
     // view
     activeView: view.activeView || '3D',
     zoom: numOr(view.zoom, 1),
-    showMesh: !!view.showMesh,
+    renderMode: ['surface', 'wireframe', 'technical'].includes(view.renderMode)
+      ? view.renderMode
+      : view.showMesh ? 'surface' : 'wireframe',
+    showFillLine: !!view.showFillLine,
     viewport: view.viewport || null,
 
     // material

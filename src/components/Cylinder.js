@@ -1,24 +1,33 @@
 import React, { useRef, useEffect } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer';
+import { OutlinePass } from 'three/examples/jsm/postprocessing/OutlinePass';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass';
+import { createDefaultCupProfile } from '../utils/defaultCupProfile';
+import { createCustomCupLatheProfile } from '../utils/customProfileCapacity';
 
 const Cylinder = ({
   diameter,
   height,
   thickness,
+  rimRadius = 0,
   strokeColor,
-  showMesh,
+  renderMode = 'wireframe',
+  showFillLine = false,
+  fillLine = null,
   roughness,
   zoom,
   customProfile = null,
   opacity = 0.8,
   metalness = 0.1,
   materialRoughness = 0.8,
-  wireframeMode = false,
   flatShading = false
 }) => {
   const mountRef = useRef(null);
   const rafRef = useRef(0); // track animation frame
+  const cameraViewRef = useRef(null);
 
   useEffect(() => {
     const mount = mountRef.current;
@@ -50,10 +59,21 @@ const Cylinder = ({
     controls.dampingFactor = 0.25;
 
     // Camera Position - use zoom for distance in 3D
-    const baseDistance = Math.max(diameter, height) * 4;  // Increased from 2.5 to 4
-    const zoomDistance = baseDistance / zoom;
-    camera.position.set(0, height / 2, zoomDistance);
-    camera.lookAt(0, height / 2, 0);
+    const savedView = cameraViewRef.current;
+    if (savedView) {
+      const target = new THREE.Vector3(...savedView.target);
+      const position = new THREE.Vector3(...savedView.position);
+      const zoomScale = savedView.zoom / zoom;
+      position.sub(target).multiplyScalar(zoomScale).add(target);
+      camera.position.copy(position);
+      controls.target.copy(target);
+      camera.lookAt(target);
+    } else {
+      const baseDistance = Math.max(diameter, height) * 4;
+      const zoomDistance = baseDistance / zoom;
+      camera.position.set(0, height / 2, zoomDistance);
+      camera.lookAt(0, height / 2, 0);
+    }
 
     // Lighting
     const ambientLight = new THREE.AmbientLight(0xffffff, 0.5);
@@ -63,59 +83,22 @@ const Cylinder = ({
     scene.add(directionalLight);
 
     let points = [];
+    let outlineComposer = null;
+    let outlinePass = null;
 
     if (customProfile && customProfile.length > 0) {
       console.log('Using custom profile with', customProfile.length, 'points:', customProfile);
       // Use imported SVG profile
       try {
-        points = customProfile
+        const validProfile = customProfile
           .filter(point => point && typeof point.x === 'number' && typeof point.y === 'number')
-          .map(point => new THREE.Vector2(Math.abs(point.x), point.y));
+          .map(point => ({ x: Math.abs(point.x), y: point.y }));
 
-        console.log('Converted to Vector2:', points);
+        console.log('Converted profile points:', validProfile);
 
-        if (points.length > 0) {
-          // points = validateAndFixProfile(points);
-          function analyzeAndScaleProfile(rawPoints, targetHeight, preserveAspect = true) {
-            if (!rawPoints.length) return rawPoints;
-
-            // Original bounds
-            const minY = Math.min(...rawPoints.map(p => p.y));
-            const maxY = Math.max(...rawPoints.map(p => p.y));
-            const originalHeight = maxY - minY || 1;
-
-            // For a lathe profile x is radius (>=0). Width = maxX (since minX is typically 0)
-            const maxX = Math.max(...rawPoints.map(p => p.x));
-            const originalWidth = maxX || 1;
-
-            const originalAspect = originalHeight / originalWidth; // H:W
-
-            // Desired scaling (we map height to targetHeight; apply same factor to X if preserving aspect)
-            const heightScale = targetHeight / originalHeight;
-            const widthScale = preserveAspect ? heightScale : 1; // If not preserving, you could compute separately
-
-            const scaled = rawPoints.map(p => new THREE.Vector2(p.x * widthScale, (p.y - minY) * heightScale));
-
-            // New bounds
-            const newHeight = Math.max(...scaled.map(p => p.y)) - Math.min(...scaled.map(p => p.y));
-            const newWidth = Math.max(...scaled.map(p => p.x));
-            const newAspect = newHeight / (newWidth || 1);
-
-            console.group('SVG Aspect Debug');
-            console.log('Original width (radius extent):', originalWidth);
-            console.log('Original height:', originalHeight);
-            console.log('Original aspect (H/W):', originalAspect.toFixed(4));
-            console.log('Scaled width:', newWidth);
-            console.log('Scaled height:', newHeight);
-            console.log('Scaled aspect (H/W):', newAspect.toFixed(4));
-            console.log('Aspect drift (%):', (((newAspect - originalAspect) / originalAspect) * 100).toFixed(3), '%');
-            console.groupEnd();
-
-            return scaled;
-          }
-
-          points = analyzeAndScaleProfile(points, height, true); // true => preserve aspect
-          points = validateAndFixProfile(points);
+        if (validProfile.length > 0) {
+          points = createCustomCupLatheProfile(validProfile, height, diameter, thickness, rimRadius)
+            .map(point => new THREE.Vector2(point.x, point.y));
           console.log('After validation:', points);
         } else {
           throw new Error('No valid points in custom profile');
@@ -172,6 +155,26 @@ const Cylinder = ({
     const geometry = new THREE.LatheGeometry(points, radialSegments);
     geometry.translate(0, -height / 2, 0);
 
+    if (showFillLine && fillLine?.radius > 0) {
+      const radius = Math.max(0, fillLine.radius - 0.05);
+      const ringPoints = [];
+      for (let i = 0; i < 128; i++) {
+        const angle = (i / 128) * Math.PI * 2;
+        ringPoints.push(new THREE.Vector3(
+          radius * Math.cos(angle),
+          fillLine.y - height / 2,
+          radius * Math.sin(angle)
+        ));
+      }
+      const ringGeometry = new THREE.BufferGeometry().setFromPoints(ringPoints);
+      const ringMaterial = new THREE.LineBasicMaterial({
+        color: strokeColor || 0x363636,
+        transparent: opacity < 1,
+        opacity
+      });
+      scene.add(new THREE.LineLoop(ringGeometry, ringMaterial));
+    }
+
     // Add surface roughness using deterministic noise
     if (roughness > 0) {
       const positionAttribute = geometry.getAttribute('position');
@@ -200,22 +203,7 @@ const Cylinder = ({
       geometry.computeVertexNormals();
     }
 
-    // ADD RED AXIS LINE HERE - for debugging SVG positioning
-    const axisGeometry = new THREE.BufferGeometry().setFromPoints([
-      new THREE.Vector3(0, -1000, 0),  // Bottom of vessel
-      new THREE.Vector3(0, 1000, 0)    // Top of vessel
-    ]);
-    const axisMaterial = new THREE.LineBasicMaterial({ color: 0xff0000 }); // Red
-    const axisLine = new THREE.Line(axisGeometry, axisMaterial);
-    scene.add(axisLine);
-
-    // Store reference to remove it later
-    if (window.axisLine) {
-      scene.remove(window.axisLine);
-    }
-    window.axisLine = axisLine;
-
-    if (showMesh) {
+    if (renderMode === 'surface') {
       const material = new THREE.MeshStandardMaterial({
         color: strokeColor || 0x888888,
         metalness: metalness,
@@ -223,11 +211,45 @@ const Cylinder = ({
         side: THREE.DoubleSide,
         transparent: opacity < 1,
         opacity: opacity,
-        wireframe: wireframeMode,
         flatShading: flatShading,
       });
       const mesh = new THREE.Mesh(geometry, material);
       scene.add(mesh);
+    } else if (renderMode === 'technical') {
+      const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({
+        color: 0xd8d8d8,
+        metalness: 0,
+        roughness: 1,
+        side: THREE.DoubleSide,
+        transparent: opacity < 1,
+        opacity: opacity,
+        flatShading: false,
+      }));
+      scene.add(mesh);
+
+      const featureEdges = new THREE.EdgesGeometry(geometry, 18);
+      scene.add(new THREE.LineSegments(featureEdges, new THREE.LineBasicMaterial({
+        color: strokeColor || 0x363636,
+        transparent: opacity < 1,
+        opacity: opacity
+      })));
+
+      outlineComposer = new EffectComposer(renderer);
+      outlineComposer.addPass(new RenderPass(scene, camera));
+      outlinePass = new OutlinePass(
+        new THREE.Vector2(mount.clientWidth, mount.clientHeight),
+        scene,
+        camera,
+        [mesh]
+      );
+      outlinePass.edgeStrength = 2;
+      outlinePass.edgeThickness = 1;
+      outlinePass.edgeGlow = 0;
+      outlinePass.visibleEdgeColor.set(strokeColor || '#363636');
+      outlinePass.hiddenEdgeColor.set('#8b8b8b');
+      outlinePass.usePatternTexture = true;
+      outlineComposer.addPass(outlinePass);
+      outlineComposer.addPass(new OutputPass());
     } else {
       const edges = new THREE.EdgesGeometry(geometry);
       const material = new THREE.LineBasicMaterial({
@@ -242,115 +264,33 @@ const Cylinder = ({
     const animate = () => {
       rafRef.current = requestAnimationFrame(animate); // store id
       controls.update();
-      renderer.render(scene, camera);
+      if (outlineComposer) outlineComposer.render();
+      else renderer.render(scene, camera);
     };
     animate();
 
     // Cleanup
     return () => {
+      cameraViewRef.current = {
+        position: camera.position.toArray(),
+        target: controls.target.toArray(),
+        zoom
+      };
       cancelAnimationFrame(rafRef.current); // stop loop
       rafRef.current = 0;
+      outlinePass?.dispose?.();
+      outlineComposer?.dispose();
       renderer.dispose();
+      renderer.forceContextLoss();
       mount.removeChild(renderer.domElement);
     };
 
     function createDefaultProfile() {
-      const outerRadius = diameter / 2;
-      const innerRadius = outerRadius - thickness;
-      const baseThickness = thickness;
-
-      return [
-        new THREE.Vector2(0, 0),
-        new THREE.Vector2(outerRadius, 0),
-        new THREE.Vector2(outerRadius, height),
-        new THREE.Vector2(innerRadius, height),
-        new THREE.Vector2(innerRadius, baseThickness),
-        new THREE.Vector2(0, baseThickness)
-      ];
+      return createDefaultCupProfile(height, diameter, thickness, rimRadius).points
+        .map(point => new THREE.Vector2(point.x, point.y));
     }
 
-    function validateAndFixProfile(points) {
-      if (!points || points.length === 0) {
-        return createDefaultProfile();
-      }
-
-      console.log('Validating profile points:', points);
-
-      // Ensure all points are valid Vector2 objects
-      let validPoints = points.filter(point =>
-        point instanceof THREE.Vector2 &&
-        typeof point.x === 'number' &&
-        typeof point.y === 'number' &&
-        !isNaN(point.x) && !isNaN(point.y)
-      );
-
-      if (validPoints.length < 3) {
-        console.warn('Not enough valid points after validation');
-        return createDefaultProfile();
-      }
-
-      // Ensure proper pottery orientation: bottom to top (Y: 0 to 100)
-      // Sort by Y coordinate to ensure proper order
-      validPoints.sort((a, b) => a.y - b.y);
-
-      // COMMENT OUT this block to preserve original Y proportions:
-      /*
-      // Normalize Y coordinates to 0-100 range
-      const minY = Math.min(...validPoints.map(p => p.y));
-      const maxY = Math.max(...validPoints.map(p => p.y));
-
-      if (maxY > minY) {
-        validPoints = validPoints.map(point => new THREE.Vector2(
-          point.x,
-          ((point.y - minY) / (maxY - minY)) * 100
-        ));
-      }
-      */
-
-      // For lathe geometry, ensure the profile starts and ends at the center axis (x=0)
-      // Add center point at bottom if needed
-      if (validPoints[0].x !== 0) {
-        validPoints.unshift(new THREE.Vector2(0, validPoints[0].y));
-      }
-
-      // Add center point at top if needed
-      if (validPoints[validPoints.length - 1].x !== 0) {
-        validPoints.push(new THREE.Vector2(0, validPoints[validPoints.length - 1].y));
-      }
-
-      console.log('Validated points (bottom to top):', validPoints.map(p => `(${p.x}, ${p.y})`));
-      return validPoints;
-    }
-
-    function addAspectDebugBox(profilePoints) {
-      if (!profilePoints.length) return;
-      const maxR = Math.max(...profilePoints.map(p => p.x));
-      const minY = Math.min(...profilePoints.map(p => p.y));
-      const maxY = Math.max(...profilePoints.map(p => p.y));
-
-      // Simple rectangle outline (in X/Y plane at Z= - (diameter) just to push it back)
-      const boxGeom = new THREE.BufferGeometry();
-      const verts = new Float32Array([
-        0, minY, 0,
-        maxR, minY, 0,
-        maxR, minY, 0,
-        maxR, maxY, 0,
-        maxR, maxY, 0,
-        0, maxY, 0,
-        0, maxY, 0,
-        0, minY, 0,
-      ]);
-      boxGeom.setAttribute('position', new THREE.BufferAttribute(verts, 3));
-      const boxMat = new THREE.LineBasicMaterial({ color: 0xff0000 });
-      const boxLines = new THREE.LineSegments(boxGeom, boxMat);
-      boxLines.name = 'aspectDebugBox';
-      scene.add(boxLines);
-    }
-
-    // After points = validateAndFixProfile(points);
-    addAspectDebugBox(points);
-
-  }, [diameter, height, thickness, strokeColor, showMesh, roughness, zoom, customProfile, opacity, metalness, materialRoughness, wireframeMode, flatShading]);
+  }, [diameter, height, thickness, rimRadius, strokeColor, renderMode, roughness, zoom, customProfile, opacity, metalness, materialRoughness, flatShading, showFillLine, fillLine?.y, fillLine?.radius]);
 
   return <div ref={mountRef} style={{ width: '100%', height: '100%' }} />;
 };

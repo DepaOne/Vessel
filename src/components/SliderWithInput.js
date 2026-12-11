@@ -1,17 +1,28 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 
-const SliderWithInput = ({ id, label, min, max, step = 1, value, onChange }) => {
+const SliderWithInput = ({ id, label, min, max, step = 1, value, onChange, disabled = false }) => {
+  const [inputValue, setInputValue] = useState(String(value));
+
+  useEffect(() => {
+    setInputValue(String(value));
+  }, [value]);
+
   const handleSliderChange = (e) => {
     const newValue = parseFloat(e.target.value);
+    setInputValue(String(newValue));
     onChange(Number(newValue.toFixed(2)));
   };
 
   const handleInputChange = (e) => {
-    let newValue = parseFloat(e.target.value);
-    if (!isNaN(newValue)) {
-      newValue = Math.min(Math.max(newValue, min), max);
-      onChange(Number(newValue.toFixed(2)));
-    }
+    const rawValue = e.target.value;
+    setInputValue(rawValue);
+    if (rawValue === '') return;
+
+    let newValue = parseFloat(rawValue);
+    if (!Number.isFinite(newValue)) return;
+
+    newValue = Math.min(Math.max(newValue, min), max);
+    onChange(Number(newValue.toFixed(2)));
   };
 
   return (
@@ -25,15 +36,20 @@ const SliderWithInput = ({ id, label, min, max, step = 1, value, onChange }) => 
           max={max}
           step={step}
           value={value}
+          disabled={disabled}
           onChange={handleSliderChange}
         />
         <input
           type="number"
-          value={value}
+          value={inputValue}
           onChange={handleInputChange}
           step={step}
           min={min}
           max={max}
+          disabled={disabled}
+          onBlur={() => {
+            if (inputValue === '') setInputValue(String(value));
+          }}
         />
       </div>
     </div>
