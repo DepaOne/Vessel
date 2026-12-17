@@ -1,0 +1,3644 @@
+[
+  {
+    "fixture": "default",
+    "lock": false,
+    "edits": [
+      [
+        "height",
+        120
+      ]
+    ],
+    "expected": [
+      {
+        "height": 120,
+        "diameter": 73.26,
+        "volume": 400.1157536353189,
+        "thickness": 2,
+        "rimRadius": 0,
+        "fillLevel": 90,
+        "preserveProfileProportions": false
+      }
+    ]
+  },
+  {
+    "fixture": "default",
+    "lock": false,
+    "edits": [
+      [
+        "diameter",
+        95
+      ]
+    ],
+    "expected": [
+      {
+        "height": 70.36,
+        "diameter": 95,
+        "volume": 400.1157536353189,
+        "thickness": 2,
+        "rimRadius": 0,
+        "fillLevel": 90,
+        "preserveProfileProportions": false
+      }
+    ]
+  },
+  {
+    "fixture": "default",
+    "lock": false,
+    "edits": [
+      [
+        "volume",
+        300
+      ]
+    ],
+    "expected": [
+      {
+        "height": 91.22,
+        "diameter": 72.97,
+        "volume": 300,
+        "thickness": 2,
+        "rimRadius": 0,
+        "fillLevel": 90,
+        "preserveProfileProportions": false
+      }
+    ]
+  },
+  {
+    "fixture": "default",
+    "lock": false,
+    "edits": [
+      [
+        "thickness",
+        3
+      ]
+    ],
+    "expected": [
+      {
+        "height": 102.01,
+        "diameter": 81.61,
+        "volume": 400.1157536353189,
+        "thickness": 3,
+        "rimRadius": 0,
+        "fillLevel": 90,
+        "preserveProfileProportions": false
+      }
+    ]
+  },
+  {
+    "fixture": "default",
+    "lock": false,
+    "edits": [
+      [
+        "rimRadius",
+        2
+      ]
+    ],
+    "expected": [
+      {
+        "height": 99.99,
+        "diameter": 79.99,
+        "volume": 400.1157536353189,
+        "thickness": 2,
+        "rimRadius": 2,
+        "fillLevel": 90,
+        "preserveProfileProportions": false
+      }
+    ]
+  },
+  {
+    "fixture": "default",
+    "lock": false,
+    "edits": [
+      [
+        "fillLevel",
+        75
+      ]
+    ],
+    "expected": [
+      {
+        "height": 106.01,
+        "diameter": 84.81,
+        "volume": 400.1157536353189,
+        "thickness": 2,
+        "rimRadius": 0,
+        "fillLevel": 75,
+        "preserveProfileProportions": false
+      }
+    ]
+  },
+  {
+    "fixture": "default",
+    "lock": false,
+    "edits": [
+      [
+        "preserveProfileProportions",
+        true
+      ]
+    ],
+    "expected": [
+      {
+        "height": 100,
+        "diameter": 80,
+        "volume": 400.1157536353189,
+        "thickness": 2,
+        "rimRadius": 0,
+        "fillLevel": 90,
+        "preserveProfileProportions": true
+      }
+    ]
+  },
+  {
+    "fixture": "default",
+    "lock": false,
+    "edits": [
+      [
+        "preserveProfileProportions",
+        false
+      ]
+    ],
+    "expected": [
+      {
+        "height": 100,
+        "diameter": 80,
+        "volume": 400.1157536353189,
+        "thickness": 2,
+        "rimRadius": 0,
+        "fillLevel": 90,
+        "preserveProfileProportions": false
+      }
+    ]
+  },
+  {
+    "fixture": "default",
+    "lock": false,
+    "edits": [
+      [
+        "height",
+        120
+      ],
+      [
+        "preserveProfileProportions",
+        false
+      ],
+      [
+        "diameter",
+        88
+      ],
+      [
+        "volume",
+        350
+      ],
+      [
+        "thickness",
+        3
+      ],
+      [
+        "rimRadius",
+        4
+      ],
+      [
+        "fillLevel",
+        65
+      ],
+      [
+        "preserveProfileProportions",
+        true
+      ],
+      [
+        "height",
+        90
+      ]
+    ],
+    "expected": [
+      {
+        "height": 120,
+        "diameter": 73.26,
+        "volume": 400.1157536353189,
+        "thickness": 2,
+        "rimRadius": 0,
+        "fillLevel": 90,
+        "preserveProfileProportions": false
+      },
+      {
+        "height": 120,
+        "diameter": 73.26,
+        "volume": 400.1157536353189,
+        "thickness": 2,
+        "rimRadius": 0,
+        "fillLevel": 90,
+        "preserveProfileProportions": false
+      },
+      {
+        "height": 82.22,
+        "diameter": 88,
+        "volume": 400.1157536353189,
+        "thickness": 2,
+        "rimRadius": 0,
+        "fillLevel": 90,
+        "preserveProfileProportions": false
+      },
+      {
+        "height": 78.77,
+        "diameter": 84.31,
+        "volume": 350,
+        "thickness": 2,
+        "rimRadius": 0,
+        "fillLevel": 90,
+        "preserveProfileProportions": false
+      },
+      {
+        "height": 80.35,
+        "diameter": 86.01,
+        "volume": 350,
+        "thickness": 3,
+        "rimRadius": 0,
+        "fillLevel": 90,
+        "preserveProfileProportions": false
+      },
+      {
+        "height": 80.33,
+        "diameter": 85.99,
+        "volume": 350,
+        "thickness": 3,
+        "rimRadius": 4,
+        "fillLevel": 90,
+        "preserveProfileProportions": false
+      },
+      {
+        "height": 88.99,
+        "diameter": 95.26,
+        "volume": 350,
+        "thickness": 3,
+        "rimRadius": 4,
+        "fillLevel": 65,
+        "preserveProfileProportions": false
+      },
+      {
+        "height": 88.99,
+        "diameter": 95.26,
+        "volume": 350,
+        "thickness": 3,
+        "rimRadius": 4,
+        "fillLevel": 65,
+        "preserveProfileProportions": true
+      },
+      {
+        "height": 90,
+        "diameter": 94.74,
+        "volume": 350,
+        "thickness": 3,
+        "rimRadius": 4,
+        "fillLevel": 65,
+        "preserveProfileProportions": true
+      }
+    ]
+  },
+  {
+    "fixture": "default",
+    "lock": false,
+    "edits": [
+      [
+        "height",
+        10
+      ],
+      [
+        "diameter",
+        10
+      ]
+    ],
+    "expected": [
+      {
+        "height": 10,
+        "diameter": 270,
+        "volume": 400.1157536353189,
+        "thickness": 2,
+        "rimRadius": 0,
+        "fillLevel": 90,
+        "preserveProfileProportions": false
+      },
+      {
+        "height": 15725.56,
+        "diameter": 10,
+        "volume": 400.1157536353189,
+        "thickness": 2,
+        "rimRadius": 0,
+        "fillLevel": 90,
+        "preserveProfileProportions": false
+      }
+    ]
+  },
+  {
+    "fixture": "default",
+    "lock": false,
+    "edits": [
+      [
+        "fillLevel",
+        0
+      ]
+    ],
+    "expected": [
+      {
+        "height": 434.17,
+        "diameter": 347.34,
+        "volume": 400.1157536353189,
+        "thickness": 2,
+        "rimRadius": 0,
+        "fillLevel": 1,
+        "preserveProfileProportions": false
+      }
+    ]
+  },
+  {
+    "fixture": "default",
+    "lock": false,
+    "edits": [
+      [
+        "volume",
+        1
+      ]
+    ],
+    "expected": [
+      {
+        "height": 17.1,
+        "diameter": 13.68,
+        "volume": 1,
+        "thickness": 2,
+        "rimRadius": 0,
+        "fillLevel": 90,
+        "preserveProfileProportions": false
+      }
+    ]
+  },
+  {
+    "fixture": "default",
+    "lock": false,
+    "edits": [
+      [
+        "thickness",
+        10
+      ]
+    ],
+    "expected": [
+      {
+        "height": 116.24,
+        "diameter": 92.99,
+        "volume": 400.1157536353189,
+        "thickness": 10,
+        "rimRadius": 0,
+        "fillLevel": 90,
+        "preserveProfileProportions": false
+      }
+    ]
+  },
+  {
+    "fixture": "default",
+    "lock": false,
+    "edits": [
+      [
+        "rimRadius",
+        10
+      ]
+    ],
+    "expected": [
+      {
+        "height": 99.96,
+        "diameter": 79.97,
+        "volume": 400.1157536353189,
+        "thickness": 2,
+        "rimRadius": 10,
+        "fillLevel": 90,
+        "preserveProfileProportions": false
+      }
+    ]
+  },
+  {
+    "fixture": "default",
+    "lock": false,
+    "edits": [
+      [
+        "height",
+        1000
+      ]
+    ],
+    "expected": [
+      {
+        "height": 1000,
+        "diameter": 27.82,
+        "volume": 400.1157536353189,
+        "thickness": 2,
+        "rimRadius": 0,
+        "fillLevel": 90,
+        "preserveProfileProportions": false
+      }
+    ]
+  },
+  {
+    "fixture": "default",
+    "lock": false,
+    "edits": [
+      [
+        "diameter",
+        1000
+      ]
+    ],
+    "expected": [
+      {
+        "height": 2.57,
+        "diameter": 1000,
+        "volume": 400.1157536353189,
+        "thickness": 2,
+        "rimRadius": 0,
+        "fillLevel": 90,
+        "preserveProfileProportions": false
+      }
+    ]
+  },
+  {
+    "fixture": "default",
+    "lock": false,
+    "edits": [
+      [
+        "thickness",
+        10
+      ],
+      [
+        "height",
+        10
+      ],
+      [
+        "diameter",
+        10
+      ]
+    ],
+    "expected": [
+      {
+        "height": 116.24,
+        "diameter": 92.99,
+        "volume": 400.1157536353189,
+        "thickness": 10,
+        "rimRadius": 0,
+        "fillLevel": 90,
+        "preserveProfileProportions": false
+      },
+      {
+        "height": 10.1,
+        "diameter": 2399.18,
+        "volume": 400.1157536353189,
+        "thickness": 10,
+        "rimRadius": 0,
+        "fillLevel": 90,
+        "preserveProfileProportions": false
+      },
+      {
+        "height": 14151210,
+        "diameter": 20.2,
+        "volume": 400.1157536353189,
+        "thickness": 10,
+        "rimRadius": 0,
+        "fillLevel": 90,
+        "preserveProfileProportions": false
+      }
+    ]
+  },
+  {
+    "fixture": "default",
+    "lock": false,
+    "edits": [
+      [
+        "volume",
+        10000
+      ]
+    ],
+    "expected": [
+      {
+        "height": 284.65,
+        "diameter": 227.72,
+        "volume": 10000,
+        "thickness": 2,
+        "rimRadius": 0,
+        "fillLevel": 90,
+        "preserveProfileProportions": false
+      }
+    ]
+  },
+  {
+    "fixture": "default",
+    "lock": false,
+    "edits": [
+      [
+        "height",
+        123.46
+      ],
+      [
+        "diameter",
+        87.65
+      ],
+      [
+        "thickness",
+        2.34
+      ],
+      [
+        "rimRadius",
+        1.23
+      ],
+      [
+        "fillLevel",
+        88.89
+      ],
+      [
+        "volume",
+        234.56
+      ]
+    ],
+    "expected": [
+      {
+        "height": 123.46,
+        "diameter": 72.27,
+        "volume": 400.1157536353189,
+        "thickness": 2,
+        "rimRadius": 0,
+        "fillLevel": 90,
+        "preserveProfileProportions": false
+      },
+      {
+        "height": 82.89,
+        "diameter": 87.65,
+        "volume": 400.1157536353189,
+        "thickness": 2,
+        "rimRadius": 0,
+        "fillLevel": 90,
+        "preserveProfileProportions": false
+      },
+      {
+        "height": 83.44,
+        "diameter": 88.23,
+        "volume": 400.1157536353189,
+        "thickness": 2.34,
+        "rimRadius": 0,
+        "fillLevel": 90,
+        "preserveProfileProportions": false
+      },
+      {
+        "height": 83.43,
+        "diameter": 88.22,
+        "volume": 400.1157536353189,
+        "thickness": 2.34,
+        "rimRadius": 1.23,
+        "fillLevel": 90,
+        "preserveProfileProportions": false
+      },
+      {
+        "height": 83.76,
+        "diameter": 88.57,
+        "volume": 400.1157536353189,
+        "thickness": 2.34,
+        "rimRadius": 1.23,
+        "fillLevel": 88.89,
+        "preserveProfileProportions": false
+      },
+      {
+        "height": 70.71,
+        "diameter": 74.77,
+        "volume": 234.56,
+        "thickness": 2.34,
+        "rimRadius": 1.23,
+        "fillLevel": 88.89,
+        "preserveProfileProportions": false
+      }
+    ]
+  },
+  {
+    "fixture": "default",
+    "lock": true,
+    "edits": [
+      [
+        "height",
+        120
+      ]
+    ],
+    "expected": [
+      {
+        "height": 120,
+        "diameter": 73.26,
+        "volume": 400.1157536353189,
+        "thickness": 2,
+        "rimRadius": 0,
+        "fillLevel": 90,
+        "preserveProfileProportions": true
+      }
+    ]
+  },
+  {
+    "fixture": "default",
+    "lock": true,
+    "edits": [
+      [
+        "diameter",
+        95
+      ]
+    ],
+    "expected": [
+      {
+        "height": 70.36,
+        "diameter": 95,
+        "volume": 400.1157536353189,
+        "thickness": 2,
+        "rimRadius": 0,
+        "fillLevel": 90,
+        "preserveProfileProportions": true
+      }
+    ]
+  },
+  {
+    "fixture": "default",
+    "lock": true,
+    "edits": [
+      [
+        "volume",
+        300
+      ]
+    ],
+    "expected": [
+      {
+        "height": 91.22,
+        "diameter": 72.97,
+        "volume": 300,
+        "thickness": 2,
+        "rimRadius": 0,
+        "fillLevel": 90,
+        "preserveProfileProportions": true
+      }
+    ]
+  },
+  {
+    "fixture": "default",
+    "lock": true,
+    "edits": [
+      [
+        "thickness",
+        3
+      ]
+    ],
+    "expected": [
+      {
+        "height": 102.01,
+        "diameter": 81.61,
+        "volume": 400.1157536353189,
+        "thickness": 3,
+        "rimRadius": 0,
+        "fillLevel": 90,
+        "preserveProfileProportions": true
+      }
+    ]
+  },
+  {
+    "fixture": "default",
+    "lock": true,
+    "edits": [
+      [
+        "rimRadius",
+        2
+      ]
+    ],
+    "expected": [
+      {
+        "height": 99.99,
+        "diameter": 79.99,
+        "volume": 400.1157536353189,
+        "thickness": 2,
+        "rimRadius": 2,
+        "fillLevel": 90,
+        "preserveProfileProportions": true
+      }
+    ]
+  },
+  {
+    "fixture": "default",
+    "lock": true,
+    "edits": [
+      [
+        "fillLevel",
+        75
+      ]
+    ],
+    "expected": [
+      {
+        "height": 106.01,
+        "diameter": 84.81,
+        "volume": 400.1157536353189,
+        "thickness": 2,
+        "rimRadius": 0,
+        "fillLevel": 75,
+        "preserveProfileProportions": true
+      }
+    ]
+  },
+  {
+    "fixture": "default",
+    "lock": true,
+    "edits": [
+      [
+        "preserveProfileProportions",
+        true
+      ]
+    ],
+    "expected": [
+      {
+        "height": 100,
+        "diameter": 80,
+        "volume": 400.1157536353189,
+        "thickness": 2,
+        "rimRadius": 0,
+        "fillLevel": 90,
+        "preserveProfileProportions": true
+      }
+    ]
+  },
+  {
+    "fixture": "default",
+    "lock": true,
+    "edits": [
+      [
+        "preserveProfileProportions",
+        false
+      ]
+    ],
+    "expected": [
+      {
+        "height": 100,
+        "diameter": 80,
+        "volume": 400.1157536353189,
+        "thickness": 2,
+        "rimRadius": 0,
+        "fillLevel": 90,
+        "preserveProfileProportions": false
+      }
+    ]
+  },
+  {
+    "fixture": "default",
+    "lock": true,
+    "edits": [
+      [
+        "height",
+        120
+      ],
+      [
+        "preserveProfileProportions",
+        false
+      ],
+      [
+        "diameter",
+        88
+      ],
+      [
+        "volume",
+        350
+      ],
+      [
+        "thickness",
+        3
+      ],
+      [
+        "rimRadius",
+        4
+      ],
+      [
+        "fillLevel",
+        65
+      ],
+      [
+        "preserveProfileProportions",
+        true
+      ],
+      [
+        "height",
+        90
+      ]
+    ],
+    "expected": [
+      {
+        "height": 120,
+        "diameter": 73.26,
+        "volume": 400.1157536353189,
+        "thickness": 2,
+        "rimRadius": 0,
+        "fillLevel": 90,
+        "preserveProfileProportions": true
+      },
+      {
+        "height": 120,
+        "diameter": 73.26,
+        "volume": 400.1157536353189,
+        "thickness": 2,
+        "rimRadius": 0,
+        "fillLevel": 90,
+        "preserveProfileProportions": false
+      },
+      {
+        "height": 82.22,
+        "diameter": 88,
+        "volume": 400.1157536353189,
+        "thickness": 2,
+        "rimRadius": 0,
+        "fillLevel": 90,
+        "preserveProfileProportions": false
+      },
+      {
+        "height": 78.77,
+        "diameter": 84.31,
+        "volume": 350,
+        "thickness": 2,
+        "rimRadius": 0,
+        "fillLevel": 90,
+        "preserveProfileProportions": false
+      },
+      {
+        "height": 80.35,
+        "diameter": 86.01,
+        "volume": 350,
+        "thickness": 3,
+        "rimRadius": 0,
+        "fillLevel": 90,
+        "preserveProfileProportions": false
+      },
+      {
+        "height": 80.33,
+        "diameter": 85.99,
+        "volume": 350,
+        "thickness": 3,
+        "rimRadius": 4,
+        "fillLevel": 90,
+        "preserveProfileProportions": false
+      },
+      {
+        "height": 88.99,
+        "diameter": 95.26,
+        "volume": 350,
+        "thickness": 3,
+        "rimRadius": 4,
+        "fillLevel": 65,
+        "preserveProfileProportions": false
+      },
+      {
+        "height": 88.99,
+        "diameter": 95.26,
+        "volume": 350,
+        "thickness": 3,
+        "rimRadius": 4,
+        "fillLevel": 65,
+        "preserveProfileProportions": true
+      },
+      {
+        "height": 90,
+        "diameter": 94.74,
+        "volume": 350,
+        "thickness": 3,
+        "rimRadius": 4,
+        "fillLevel": 65,
+        "preserveProfileProportions": true
+      }
+    ]
+  },
+  {
+    "fixture": "default",
+    "lock": true,
+    "edits": [
+      [
+        "height",
+        10
+      ],
+      [
+        "diameter",
+        10
+      ]
+    ],
+    "expected": [
+      {
+        "height": 10,
+        "diameter": 270,
+        "volume": 400.1157536353189,
+        "thickness": 2,
+        "rimRadius": 0,
+        "fillLevel": 90,
+        "preserveProfileProportions": true
+      },
+      {
+        "height": 15725.56,
+        "diameter": 10,
+        "volume": 400.1157536353189,
+        "thickness": 2,
+        "rimRadius": 0,
+        "fillLevel": 90,
+        "preserveProfileProportions": true
+      }
+    ]
+  },
+  {
+    "fixture": "default",
+    "lock": true,
+    "edits": [
+      [
+        "fillLevel",
+        0
+      ]
+    ],
+    "expected": [
+      {
+        "height": 434.17,
+        "diameter": 347.34,
+        "volume": 400.1157536353189,
+        "thickness": 2,
+        "rimRadius": 0,
+        "fillLevel": 1,
+        "preserveProfileProportions": true
+      }
+    ]
+  },
+  {
+    "fixture": "default",
+    "lock": true,
+    "edits": [
+      [
+        "volume",
+        1
+      ]
+    ],
+    "expected": [
+      {
+        "height": 17.1,
+        "diameter": 13.68,
+        "volume": 1,
+        "thickness": 2,
+        "rimRadius": 0,
+        "fillLevel": 90,
+        "preserveProfileProportions": true
+      }
+    ]
+  },
+  {
+    "fixture": "default",
+    "lock": true,
+    "edits": [
+      [
+        "thickness",
+        10
+      ]
+    ],
+    "expected": [
+      {
+        "height": 116.24,
+        "diameter": 92.99,
+        "volume": 400.1157536353189,
+        "thickness": 10,
+        "rimRadius": 0,
+        "fillLevel": 90,
+        "preserveProfileProportions": true
+      }
+    ]
+  },
+  {
+    "fixture": "default",
+    "lock": true,
+    "edits": [
+      [
+        "rimRadius",
+        10
+      ]
+    ],
+    "expected": [
+      {
+        "height": 99.96,
+        "diameter": 79.97,
+        "volume": 400.1157536353189,
+        "thickness": 2,
+        "rimRadius": 10,
+        "fillLevel": 90,
+        "preserveProfileProportions": true
+      }
+    ]
+  },
+  {
+    "fixture": "default",
+    "lock": true,
+    "edits": [
+      [
+        "height",
+        1000
+      ]
+    ],
+    "expected": [
+      {
+        "height": 1000,
+        "diameter": 27.82,
+        "volume": 400.1157536353189,
+        "thickness": 2,
+        "rimRadius": 0,
+        "fillLevel": 90,
+        "preserveProfileProportions": true
+      }
+    ]
+  },
+  {
+    "fixture": "default",
+    "lock": true,
+    "edits": [
+      [
+        "diameter",
+        1000
+      ]
+    ],
+    "expected": [
+      {
+        "height": 2.57,
+        "diameter": 1000,
+        "volume": 400.1157536353189,
+        "thickness": 2,
+        "rimRadius": 0,
+        "fillLevel": 90,
+        "preserveProfileProportions": true
+      }
+    ]
+  },
+  {
+    "fixture": "default",
+    "lock": true,
+    "edits": [
+      [
+        "thickness",
+        10
+      ],
+      [
+        "height",
+        10
+      ],
+      [
+        "diameter",
+        10
+      ]
+    ],
+    "expected": [
+      {
+        "height": 116.24,
+        "diameter": 92.99,
+        "volume": 400.1157536353189,
+        "thickness": 10,
+        "rimRadius": 0,
+        "fillLevel": 90,
+        "preserveProfileProportions": true
+      },
+      {
+        "height": 10.1,
+        "diameter": 2399.18,
+        "volume": 400.1157536353189,
+        "thickness": 10,
+        "rimRadius": 0,
+        "fillLevel": 90,
+        "preserveProfileProportions": true
+      },
+      {
+        "height": 14151210,
+        "diameter": 20.2,
+        "volume": 400.1157536353189,
+        "thickness": 10,
+        "rimRadius": 0,
+        "fillLevel": 90,
+        "preserveProfileProportions": true
+      }
+    ]
+  },
+  {
+    "fixture": "default",
+    "lock": true,
+    "edits": [
+      [
+        "volume",
+        10000
+      ]
+    ],
+    "expected": [
+      {
+        "height": 284.65,
+        "diameter": 227.72,
+        "volume": 10000,
+        "thickness": 2,
+        "rimRadius": 0,
+        "fillLevel": 90,
+        "preserveProfileProportions": true
+      }
+    ]
+  },
+  {
+    "fixture": "default",
+    "lock": true,
+    "edits": [
+      [
+        "height",
+        123.46
+      ],
+      [
+        "diameter",
+        87.65
+      ],
+      [
+        "thickness",
+        2.34
+      ],
+      [
+        "rimRadius",
+        1.23
+      ],
+      [
+        "fillLevel",
+        88.89
+      ],
+      [
+        "volume",
+        234.56
+      ]
+    ],
+    "expected": [
+      {
+        "height": 123.46,
+        "diameter": 72.27,
+        "volume": 400.1157536353189,
+        "thickness": 2,
+        "rimRadius": 0,
+        "fillLevel": 90,
+        "preserveProfileProportions": true
+      },
+      {
+        "height": 82.89,
+        "diameter": 87.65,
+        "volume": 400.1157536353189,
+        "thickness": 2,
+        "rimRadius": 0,
+        "fillLevel": 90,
+        "preserveProfileProportions": true
+      },
+      {
+        "height": 83.44,
+        "diameter": 88.23,
+        "volume": 400.1157536353189,
+        "thickness": 2.34,
+        "rimRadius": 0,
+        "fillLevel": 90,
+        "preserveProfileProportions": true
+      },
+      {
+        "height": 83.43,
+        "diameter": 88.22,
+        "volume": 400.1157536353189,
+        "thickness": 2.34,
+        "rimRadius": 1.23,
+        "fillLevel": 90,
+        "preserveProfileProportions": true
+      },
+      {
+        "height": 83.76,
+        "diameter": 88.57,
+        "volume": 400.1157536353189,
+        "thickness": 2.34,
+        "rimRadius": 1.23,
+        "fillLevel": 88.89,
+        "preserveProfileProportions": true
+      },
+      {
+        "height": 70.71,
+        "diameter": 74.77,
+        "volume": 234.56,
+        "thickness": 2.34,
+        "rimRadius": 1.23,
+        "fillLevel": 88.89,
+        "preserveProfileProportions": true
+      }
+    ]
+  },
+  {
+    "fixture": "editable",
+    "lock": false,
+    "edits": [
+      [
+        "height",
+        120
+      ]
+    ],
+    "expected": [
+      {
+        "height": 120,
+        "diameter": 80,
+        "volume": 415.522077995868,
+        "thickness": 2,
+        "rimRadius": 0,
+        "fillLevel": 90,
+        "preserveProfileProportions": false
+      }
+    ]
+  },
+  {
+    "fixture": "editable",
+    "lock": false,
+    "edits": [
+      [
+        "diameter",
+        95
+      ]
+    ],
+    "expected": [
+      {
+        "height": 100,
+        "diameter": 95,
+        "volume": 494.0095340622354,
+        "thickness": 2,
+        "rimRadius": 0,
+        "fillLevel": 90,
+        "preserveProfileProportions": false
+      }
+    ]
+  },
+  {
+    "fixture": "editable",
+    "lock": false,
+    "edits": [
+      [
+        "volume",
+        300
+      ]
+    ],
+    "expected": [
+      {
+        "height": 95.69,
+        "diameter": 76.55,
+        "volume": 300,
+        "thickness": 2,
+        "rimRadius": 0,
+        "fillLevel": 90,
+        "preserveProfileProportions": false
+      }
+    ]
+  },
+  {
+    "fixture": "editable",
+    "lock": false,
+    "edits": [
+      [
+        "thickness",
+        3
+      ]
+    ],
+    "expected": [
+      {
+        "height": 102.21,
+        "diameter": 81.77,
+        "volume": 344.5122909953754,
+        "thickness": 3,
+        "rimRadius": 0,
+        "fillLevel": 90,
+        "preserveProfileProportions": false
+      }
+    ]
+  },
+  {
+    "fixture": "editable",
+    "lock": false,
+    "edits": [
+      [
+        "rimRadius",
+        2
+      ]
+    ],
+    "expected": [
+      {
+        "height": 99.81,
+        "diameter": 79.85,
+        "volume": 344.5122909953754,
+        "thickness": 2,
+        "rimRadius": 2,
+        "fillLevel": 90,
+        "preserveProfileProportions": false
+      }
+    ]
+  },
+  {
+    "fixture": "editable",
+    "lock": false,
+    "edits": [
+      [
+        "fillLevel",
+        75
+      ]
+    ],
+    "expected": [
+      {
+        "height": 105.99,
+        "diameter": 84.79,
+        "volume": 344.5122909953754,
+        "thickness": 2,
+        "rimRadius": 0,
+        "fillLevel": 75,
+        "preserveProfileProportions": false
+      }
+    ]
+  },
+  {
+    "fixture": "editable",
+    "lock": false,
+    "edits": [
+      [
+        "preserveProfileProportions",
+        true
+      ]
+    ],
+    "expected": [
+      {
+        "height": 100,
+        "diameter": 85.77,
+        "volume": 398.85526672490744,
+        "thickness": 2,
+        "rimRadius": 0,
+        "fillLevel": 90,
+        "preserveProfileProportions": true
+      }
+    ]
+  },
+  {
+    "fixture": "editable",
+    "lock": false,
+    "edits": [
+      [
+        "preserveProfileProportions",
+        false
+      ]
+    ],
+    "expected": [
+      {
+        "height": 100,
+        "diameter": 80,
+        "volume": 344.5122909953754,
+        "thickness": 2,
+        "rimRadius": 0,
+        "fillLevel": 90,
+        "preserveProfileProportions": false
+      }
+    ]
+  },
+  {
+    "fixture": "editable",
+    "lock": false,
+    "edits": [
+      [
+        "height",
+        120
+      ],
+      [
+        "preserveProfileProportions",
+        false
+      ],
+      [
+        "diameter",
+        88
+      ],
+      [
+        "volume",
+        350
+      ],
+      [
+        "thickness",
+        3
+      ],
+      [
+        "rimRadius",
+        4
+      ],
+      [
+        "fillLevel",
+        65
+      ],
+      [
+        "preserveProfileProportions",
+        true
+      ],
+      [
+        "height",
+        90
+      ]
+    ],
+    "expected": [
+      {
+        "height": 120,
+        "diameter": 80,
+        "volume": 415.522077995868,
+        "thickness": 2,
+        "rimRadius": 0,
+        "fillLevel": 90,
+        "preserveProfileProportions": false
+      },
+      {
+        "height": 120,
+        "diameter": 80,
+        "volume": 415.522077995868,
+        "thickness": 2,
+        "rimRadius": 0,
+        "fillLevel": 90,
+        "preserveProfileProportions": false
+      },
+      {
+        "height": 120,
+        "diameter": 88,
+        "volume": 507.75765928574657,
+        "thickness": 2,
+        "rimRadius": 0,
+        "fillLevel": 90,
+        "preserveProfileProportions": false
+      },
+      {
+        "height": 106.56,
+        "diameter": 78.14,
+        "volume": 350,
+        "thickness": 2,
+        "rimRadius": 0,
+        "fillLevel": 90,
+        "preserveProfileProportions": false
+      },
+      {
+        "height": 108.93,
+        "diameter": 79.88,
+        "volume": 350,
+        "thickness": 3,
+        "rimRadius": 0,
+        "fillLevel": 90,
+        "preserveProfileProportions": false
+      },
+      {
+        "height": 108.63,
+        "diameter": 79.66,
+        "volume": 350,
+        "thickness": 3,
+        "rimRadius": 4,
+        "fillLevel": 90,
+        "preserveProfileProportions": false
+      },
+      {
+        "height": 120.3,
+        "diameter": 88.22,
+        "volume": 350,
+        "thickness": 3,
+        "rimRadius": 4,
+        "fillLevel": 65,
+        "preserveProfileProportions": false
+      },
+      {
+        "height": 120.3,
+        "diameter": 103.19,
+        "volume": 489.73726361859997,
+        "thickness": 3,
+        "rimRadius": 4,
+        "fillLevel": 65,
+        "preserveProfileProportions": true
+      },
+      {
+        "height": 90,
+        "diameter": 77.2,
+        "volume": 194.59459853273572,
+        "thickness": 3,
+        "rimRadius": 4,
+        "fillLevel": 65,
+        "preserveProfileProportions": true
+      }
+    ]
+  },
+  {
+    "fixture": "editable",
+    "lock": false,
+    "edits": [
+      [
+        "height",
+        10
+      ],
+      [
+        "diameter",
+        10
+      ]
+    ],
+    "expected": [
+      {
+        "height": 10,
+        "diameter": 80,
+        "volume": 21.85813107184936,
+        "thickness": 2,
+        "rimRadius": 0,
+        "fillLevel": 90,
+        "preserveProfileProportions": false
+      },
+      {
+        "height": 10,
+        "diameter": 10,
+        "volume": 1,
+        "thickness": 2,
+        "rimRadius": 0,
+        "fillLevel": 90,
+        "preserveProfileProportions": false
+      }
+    ]
+  },
+  {
+    "fixture": "editable",
+    "lock": false,
+    "edits": [
+      [
+        "fillLevel",
+        0
+      ]
+    ],
+    "expected": [
+      {
+        "height": 432.75,
+        "diameter": 346.2,
+        "volume": 344.5122909953754,
+        "thickness": 2,
+        "rimRadius": 0,
+        "fillLevel": 1,
+        "preserveProfileProportions": false
+      }
+    ]
+  },
+  {
+    "fixture": "editable",
+    "lock": false,
+    "edits": [
+      [
+        "volume",
+        1
+      ]
+    ],
+    "expected": [
+      {
+        "height": 18.06,
+        "diameter": 14.45,
+        "volume": 1,
+        "thickness": 2,
+        "rimRadius": 0,
+        "fillLevel": 90,
+        "preserveProfileProportions": false
+      }
+    ]
+  },
+  {
+    "fixture": "editable",
+    "lock": false,
+    "edits": [
+      [
+        "thickness",
+        10
+      ]
+    ],
+    "expected": [
+      {
+        "height": 117.69,
+        "diameter": 94.15,
+        "volume": 344.5122909953754,
+        "thickness": 10,
+        "rimRadius": 0,
+        "fillLevel": 90,
+        "preserveProfileProportions": false
+      }
+    ]
+  },
+  {
+    "fixture": "editable",
+    "lock": false,
+    "edits": [
+      [
+        "rimRadius",
+        10
+      ]
+    ],
+    "expected": [
+      {
+        "height": 99.61,
+        "diameter": 79.68,
+        "volume": 344.5122909953754,
+        "thickness": 2,
+        "rimRadius": 10,
+        "fillLevel": 90,
+        "preserveProfileProportions": false
+      }
+    ]
+  },
+  {
+    "fixture": "editable",
+    "lock": false,
+    "edits": [
+      [
+        "height",
+        1000
+      ]
+    ],
+    "expected": [
+      {
+        "height": 1000,
+        "diameter": 80,
+        "volume": 3527.8203016298357,
+        "thickness": 2,
+        "rimRadius": 0,
+        "fillLevel": 90,
+        "preserveProfileProportions": false
+      }
+    ]
+  },
+  {
+    "fixture": "editable",
+    "lock": false,
+    "edits": [
+      [
+        "diameter",
+        1000
+      ]
+    ],
+    "expected": [
+      {
+        "height": 100,
+        "diameter": 1000,
+        "volume": 58406.75733160488,
+        "thickness": 2,
+        "rimRadius": 0,
+        "fillLevel": 90,
+        "preserveProfileProportions": false
+      }
+    ]
+  },
+  {
+    "fixture": "editable",
+    "lock": false,
+    "edits": [
+      [
+        "thickness",
+        10
+      ],
+      [
+        "height",
+        10
+      ],
+      [
+        "diameter",
+        10
+      ]
+    ],
+    "expected": [
+      {
+        "height": 117.69,
+        "diameter": 94.15,
+        "volume": 344.5122909953754,
+        "thickness": 10,
+        "rimRadius": 0,
+        "fillLevel": 90,
+        "preserveProfileProportions": false
+      },
+      {
+        "height": 10,
+        "diameter": 94.15,
+        "volume": 16.561963917181625,
+        "thickness": 10,
+        "rimRadius": 0,
+        "fillLevel": 90,
+        "preserveProfileProportions": false
+      },
+      {
+        "height": 10,
+        "diameter": 10,
+        "volume": 1,
+        "thickness": 10,
+        "rimRadius": 0,
+        "fillLevel": 90,
+        "preserveProfileProportions": false
+      }
+    ]
+  },
+  {
+    "fixture": "editable",
+    "lock": false,
+    "edits": [
+      [
+        "volume",
+        10000
+      ]
+    ],
+    "expected": [
+      {
+        "height": 298.16,
+        "diameter": 238.53,
+        "volume": 10000,
+        "thickness": 2,
+        "rimRadius": 0,
+        "fillLevel": 90,
+        "preserveProfileProportions": false
+      }
+    ]
+  },
+  {
+    "fixture": "editable",
+    "lock": false,
+    "edits": [
+      [
+        "height",
+        123.46
+      ],
+      [
+        "diameter",
+        87.65
+      ],
+      [
+        "thickness",
+        2.34
+      ],
+      [
+        "rimRadius",
+        1.23
+      ],
+      [
+        "fillLevel",
+        88.89
+      ],
+      [
+        "volume",
+        234.56
+      ]
+    ],
+    "expected": [
+      {
+        "height": 123.46,
+        "diameter": 80,
+        "volume": 427.79731410377366,
+        "thickness": 2,
+        "rimRadius": 0,
+        "fillLevel": 90,
+        "preserveProfileProportions": false
+      },
+      {
+        "height": 123.46,
+        "diameter": 87.65,
+        "volume": 518.4152647256799,
+        "thickness": 2,
+        "rimRadius": 0,
+        "fillLevel": 90,
+        "preserveProfileProportions": false
+      },
+      {
+        "height": 124.29,
+        "diameter": 88.24,
+        "volume": 518.4152647256799,
+        "thickness": 2.34,
+        "rimRadius": 0,
+        "fillLevel": 90,
+        "preserveProfileProportions": false
+      },
+      {
+        "height": 124.11,
+        "diameter": 88.11,
+        "volume": 518.4152647256799,
+        "thickness": 2.34,
+        "rimRadius": 1.23,
+        "fillLevel": 90,
+        "preserveProfileProportions": false
+      },
+      {
+        "height": 124.6,
+        "diameter": 88.46,
+        "volume": 518.4152647256799,
+        "thickness": 2.34,
+        "rimRadius": 1.23,
+        "fillLevel": 88.89,
+        "preserveProfileProportions": false
+      },
+      {
+        "height": 96.93,
+        "diameter": 68.82,
+        "volume": 234.56,
+        "thickness": 2.34,
+        "rimRadius": 1.23,
+        "fillLevel": 88.89,
+        "preserveProfileProportions": false
+      }
+    ]
+  },
+  {
+    "fixture": "editable",
+    "lock": true,
+    "edits": [
+      [
+        "height",
+        120
+      ]
+    ],
+    "expected": [
+      {
+        "height": 120,
+        "diameter": 102.93,
+        "volume": 704.4879847025185,
+        "thickness": 2,
+        "rimRadius": 0,
+        "fillLevel": 90,
+        "preserveProfileProportions": true
+      }
+    ]
+  },
+  {
+    "fixture": "editable",
+    "lock": true,
+    "edits": [
+      [
+        "diameter",
+        95
+      ]
+    ],
+    "expected": [
+      {
+        "height": 110.76,
+        "diameter": 95,
+        "volume": 548.9064411773079,
+        "thickness": 2,
+        "rimRadius": 0,
+        "fillLevel": 90,
+        "preserveProfileProportions": true
+      }
+    ]
+  },
+  {
+    "fixture": "editable",
+    "lock": true,
+    "edits": [
+      [
+        "volume",
+        300
+      ]
+    ],
+    "expected": [
+      {
+        "height": 95.69,
+        "diameter": 76.55,
+        "volume": 300,
+        "thickness": 2,
+        "rimRadius": 0,
+        "fillLevel": 90,
+        "preserveProfileProportions": true
+      }
+    ]
+  },
+  {
+    "fixture": "editable",
+    "lock": true,
+    "edits": [
+      [
+        "thickness",
+        3
+      ]
+    ],
+    "expected": [
+      {
+        "height": 102.21,
+        "diameter": 81.77,
+        "volume": 344.5122909953754,
+        "thickness": 3,
+        "rimRadius": 0,
+        "fillLevel": 90,
+        "preserveProfileProportions": true
+      }
+    ]
+  },
+  {
+    "fixture": "editable",
+    "lock": true,
+    "edits": [
+      [
+        "rimRadius",
+        2
+      ]
+    ],
+    "expected": [
+      {
+        "height": 99.81,
+        "diameter": 79.85,
+        "volume": 344.5122909953754,
+        "thickness": 2,
+        "rimRadius": 2,
+        "fillLevel": 90,
+        "preserveProfileProportions": true
+      }
+    ]
+  },
+  {
+    "fixture": "editable",
+    "lock": true,
+    "edits": [
+      [
+        "fillLevel",
+        75
+      ]
+    ],
+    "expected": [
+      {
+        "height": 105.99,
+        "diameter": 84.79,
+        "volume": 344.5122909953754,
+        "thickness": 2,
+        "rimRadius": 0,
+        "fillLevel": 75,
+        "preserveProfileProportions": true
+      }
+    ]
+  },
+  {
+    "fixture": "editable",
+    "lock": true,
+    "edits": [
+      [
+        "preserveProfileProportions",
+        true
+      ]
+    ],
+    "expected": [
+      {
+        "height": 100,
+        "diameter": 85.77,
+        "volume": 398.85526672490744,
+        "thickness": 2,
+        "rimRadius": 0,
+        "fillLevel": 90,
+        "preserveProfileProportions": true
+      }
+    ]
+  },
+  {
+    "fixture": "editable",
+    "lock": true,
+    "edits": [
+      [
+        "preserveProfileProportions",
+        false
+      ]
+    ],
+    "expected": [
+      {
+        "height": 100,
+        "diameter": 80,
+        "volume": 344.5122909953754,
+        "thickness": 2,
+        "rimRadius": 0,
+        "fillLevel": 90,
+        "preserveProfileProportions": false
+      }
+    ]
+  },
+  {
+    "fixture": "editable",
+    "lock": true,
+    "edits": [
+      [
+        "height",
+        120
+      ],
+      [
+        "preserveProfileProportions",
+        false
+      ],
+      [
+        "diameter",
+        88
+      ],
+      [
+        "volume",
+        350
+      ],
+      [
+        "thickness",
+        3
+      ],
+      [
+        "rimRadius",
+        4
+      ],
+      [
+        "fillLevel",
+        65
+      ],
+      [
+        "preserveProfileProportions",
+        true
+      ],
+      [
+        "height",
+        90
+      ]
+    ],
+    "expected": [
+      {
+        "height": 120,
+        "diameter": 102.93,
+        "volume": 704.4879847025185,
+        "thickness": 2,
+        "rimRadius": 0,
+        "fillLevel": 90,
+        "preserveProfileProportions": true
+      },
+      {
+        "height": 120,
+        "diameter": 102.93,
+        "volume": 704.4879847025185,
+        "thickness": 2,
+        "rimRadius": 0,
+        "fillLevel": 90,
+        "preserveProfileProportions": false
+      },
+      {
+        "height": 120,
+        "diameter": 88,
+        "volume": 507.75765928574657,
+        "thickness": 2,
+        "rimRadius": 0,
+        "fillLevel": 90,
+        "preserveProfileProportions": false
+      },
+      {
+        "height": 106.56,
+        "diameter": 78.14,
+        "volume": 350,
+        "thickness": 2,
+        "rimRadius": 0,
+        "fillLevel": 90,
+        "preserveProfileProportions": false
+      },
+      {
+        "height": 108.93,
+        "diameter": 79.88,
+        "volume": 350,
+        "thickness": 3,
+        "rimRadius": 0,
+        "fillLevel": 90,
+        "preserveProfileProportions": false
+      },
+      {
+        "height": 108.63,
+        "diameter": 79.66,
+        "volume": 350,
+        "thickness": 3,
+        "rimRadius": 4,
+        "fillLevel": 90,
+        "preserveProfileProportions": false
+      },
+      {
+        "height": 120.3,
+        "diameter": 88.22,
+        "volume": 350,
+        "thickness": 3,
+        "rimRadius": 4,
+        "fillLevel": 65,
+        "preserveProfileProportions": false
+      },
+      {
+        "height": 120.3,
+        "diameter": 103.19,
+        "volume": 489.73726361859997,
+        "thickness": 3,
+        "rimRadius": 4,
+        "fillLevel": 65,
+        "preserveProfileProportions": true
+      },
+      {
+        "height": 90,
+        "diameter": 77.2,
+        "volume": 194.59459853273572,
+        "thickness": 3,
+        "rimRadius": 4,
+        "fillLevel": 65,
+        "preserveProfileProportions": true
+      }
+    ]
+  },
+  {
+    "fixture": "editable",
+    "lock": true,
+    "edits": [
+      [
+        "height",
+        10
+      ],
+      [
+        "diameter",
+        10
+      ]
+    ],
+    "expected": [
+      {
+        "height": 10,
+        "diameter": 8.58,
+        "volume": 1,
+        "thickness": 2,
+        "rimRadius": 0,
+        "fillLevel": 90,
+        "preserveProfileProportions": true
+      },
+      {
+        "height": 11.66,
+        "diameter": 10,
+        "volume": 1,
+        "thickness": 2,
+        "rimRadius": 0,
+        "fillLevel": 90,
+        "preserveProfileProportions": true
+      }
+    ]
+  },
+  {
+    "fixture": "editable",
+    "lock": true,
+    "edits": [
+      [
+        "fillLevel",
+        0
+      ]
+    ],
+    "expected": [
+      {
+        "height": 432.75,
+        "diameter": 346.2,
+        "volume": 344.5122909953754,
+        "thickness": 2,
+        "rimRadius": 0,
+        "fillLevel": 1,
+        "preserveProfileProportions": true
+      }
+    ]
+  },
+  {
+    "fixture": "editable",
+    "lock": true,
+    "edits": [
+      [
+        "volume",
+        1
+      ]
+    ],
+    "expected": [
+      {
+        "height": 18.06,
+        "diameter": 14.45,
+        "volume": 1,
+        "thickness": 2,
+        "rimRadius": 0,
+        "fillLevel": 90,
+        "preserveProfileProportions": true
+      }
+    ]
+  },
+  {
+    "fixture": "editable",
+    "lock": true,
+    "edits": [
+      [
+        "thickness",
+        10
+      ]
+    ],
+    "expected": [
+      {
+        "height": 117.69,
+        "diameter": 94.15,
+        "volume": 344.5122909953754,
+        "thickness": 10,
+        "rimRadius": 0,
+        "fillLevel": 90,
+        "preserveProfileProportions": true
+      }
+    ]
+  },
+  {
+    "fixture": "editable",
+    "lock": true,
+    "edits": [
+      [
+        "rimRadius",
+        10
+      ]
+    ],
+    "expected": [
+      {
+        "height": 99.61,
+        "diameter": 79.68,
+        "volume": 344.5122909953754,
+        "thickness": 2,
+        "rimRadius": 10,
+        "fillLevel": 90,
+        "preserveProfileProportions": true
+      }
+    ]
+  },
+  {
+    "fixture": "editable",
+    "lock": true,
+    "edits": [
+      [
+        "height",
+        1000
+      ]
+    ],
+    "expected": [
+      {
+        "height": 1000,
+        "diameter": 857.73,
+        "volume": 447885.6021820566,
+        "thickness": 2,
+        "rimRadius": 0,
+        "fillLevel": 90,
+        "preserveProfileProportions": true
+      }
+    ]
+  },
+  {
+    "fixture": "editable",
+    "lock": true,
+    "edits": [
+      [
+        "diameter",
+        1000
+      ]
+    ],
+    "expected": [
+      {
+        "height": 1165.86,
+        "diameter": 1000,
+        "volume": 711038.4043884074,
+        "thickness": 2,
+        "rimRadius": 0,
+        "fillLevel": 90,
+        "preserveProfileProportions": true
+      }
+    ]
+  },
+  {
+    "fixture": "editable",
+    "lock": true,
+    "edits": [
+      [
+        "thickness",
+        10
+      ],
+      [
+        "height",
+        10
+      ],
+      [
+        "diameter",
+        10
+      ]
+    ],
+    "expected": [
+      {
+        "height": 117.69,
+        "diameter": 94.15,
+        "volume": 344.5122909953754,
+        "thickness": 10,
+        "rimRadius": 0,
+        "fillLevel": 90,
+        "preserveProfileProportions": true
+      },
+      {
+        "height": 10,
+        "diameter": 8.58,
+        "volume": 1,
+        "thickness": 10,
+        "rimRadius": 0,
+        "fillLevel": 90,
+        "preserveProfileProportions": true
+      },
+      {
+        "height": 11.66,
+        "diameter": 10,
+        "volume": 1,
+        "thickness": 10,
+        "rimRadius": 0,
+        "fillLevel": 90,
+        "preserveProfileProportions": true
+      }
+    ]
+  },
+  {
+    "fixture": "editable",
+    "lock": true,
+    "edits": [
+      [
+        "volume",
+        10000
+      ]
+    ],
+    "expected": [
+      {
+        "height": 298.16,
+        "diameter": 238.53,
+        "volume": 10000,
+        "thickness": 2,
+        "rimRadius": 0,
+        "fillLevel": 90,
+        "preserveProfileProportions": true
+      }
+    ]
+  },
+  {
+    "fixture": "editable",
+    "lock": true,
+    "edits": [
+      [
+        "height",
+        123.46
+      ],
+      [
+        "diameter",
+        87.65
+      ],
+      [
+        "thickness",
+        2.34
+      ],
+      [
+        "rimRadius",
+        1.23
+      ],
+      [
+        "fillLevel",
+        88.89
+      ],
+      [
+        "volume",
+        234.56
+      ]
+    ],
+    "expected": [
+      {
+        "height": 123.46,
+        "diameter": 105.9,
+        "volume": 769.5694232186146,
+        "thickness": 2,
+        "rimRadius": 0,
+        "fillLevel": 90,
+        "preserveProfileProportions": true
+      },
+      {
+        "height": 102.19,
+        "diameter": 87.65,
+        "volume": 426.85257087754803,
+        "thickness": 2,
+        "rimRadius": 0,
+        "fillLevel": 90,
+        "preserveProfileProportions": true
+      },
+      {
+        "height": 102.9,
+        "diameter": 88.26,
+        "volume": 426.85257087754803,
+        "thickness": 2.34,
+        "rimRadius": 0,
+        "fillLevel": 90,
+        "preserveProfileProportions": true
+      },
+      {
+        "height": 102.68,
+        "diameter": 88.08,
+        "volume": 426.85257087754803,
+        "thickness": 2.34,
+        "rimRadius": 1.23,
+        "fillLevel": 90,
+        "preserveProfileProportions": true
+      },
+      {
+        "height": 103.08,
+        "diameter": 88.43,
+        "volume": 426.85257087754803,
+        "thickness": 2.34,
+        "rimRadius": 1.23,
+        "fillLevel": 88.89,
+        "preserveProfileProportions": true
+      },
+      {
+        "height": 85.27,
+        "diameter": 73.15,
+        "volume": 234.56,
+        "thickness": 2.34,
+        "rimRadius": 1.23,
+        "fillLevel": 88.89,
+        "preserveProfileProportions": true
+      }
+    ]
+  },
+  {
+    "fixture": "legacy",
+    "lock": false,
+    "edits": [
+      [
+        "height",
+        120
+      ]
+    ],
+    "expected": [
+      {
+        "height": 120,
+        "diameter": 80,
+        "volume": 327.450405794254,
+        "thickness": 2,
+        "rimRadius": 0,
+        "fillLevel": 80,
+        "preserveProfileProportions": false
+      }
+    ]
+  },
+  {
+    "fixture": "legacy",
+    "lock": false,
+    "edits": [
+      [
+        "diameter",
+        95
+      ]
+    ],
+    "expected": [
+      {
+        "height": 100,
+        "diameter": 95,
+        "volume": 391.55964624088875,
+        "thickness": 2,
+        "rimRadius": 0,
+        "fillLevel": 80,
+        "preserveProfileProportions": false
+      }
+    ]
+  },
+  {
+    "fixture": "legacy",
+    "lock": false,
+    "edits": [
+      [
+        "volume",
+        300
+      ]
+    ],
+    "expected": [
+      {
+        "height": 103.13,
+        "diameter": 82.51,
+        "volume": 300,
+        "thickness": 2,
+        "rimRadius": 0,
+        "fillLevel": 80,
+        "preserveProfileProportions": false
+      }
+    ]
+  },
+  {
+    "fixture": "legacy",
+    "lock": false,
+    "edits": [
+      [
+        "thickness",
+        3
+      ]
+    ],
+    "expected": [
+      {
+        "height": 98.16,
+        "diameter": 78.53,
+        "volume": 240,
+        "thickness": 3,
+        "rimRadius": 0,
+        "fillLevel": 80,
+        "preserveProfileProportions": false
+      }
+    ]
+  },
+  {
+    "fixture": "legacy",
+    "lock": false,
+    "edits": [
+      [
+        "rimRadius",
+        2
+      ]
+    ],
+    "expected": [
+      {
+        "height": 96.12,
+        "diameter": 76.9,
+        "volume": 240,
+        "thickness": 2,
+        "rimRadius": 2,
+        "fillLevel": 80,
+        "preserveProfileProportions": false
+      }
+    ]
+  },
+  {
+    "fixture": "legacy",
+    "lock": false,
+    "edits": [
+      [
+        "fillLevel",
+        75
+      ]
+    ],
+    "expected": [
+      {
+        "height": 98.04,
+        "diameter": 78.43,
+        "volume": 240,
+        "thickness": 2,
+        "rimRadius": 0,
+        "fillLevel": 75,
+        "preserveProfileProportions": false
+      }
+    ]
+  },
+  {
+    "fixture": "legacy",
+    "lock": false,
+    "edits": [
+      [
+        "preserveProfileProportions",
+        true
+      ]
+    ],
+    "expected": [
+      {
+        "height": 100,
+        "diameter": 80,
+        "volume": 272.3814994374913,
+        "thickness": 2,
+        "rimRadius": 0,
+        "fillLevel": 80,
+        "preserveProfileProportions": true
+      }
+    ]
+  },
+  {
+    "fixture": "legacy",
+    "lock": false,
+    "edits": [
+      [
+        "preserveProfileProportions",
+        false
+      ]
+    ],
+    "expected": [
+      {
+        "height": 100,
+        "diameter": 80,
+        "volume": 240,
+        "thickness": 2,
+        "rimRadius": 0,
+        "fillLevel": 80,
+        "preserveProfileProportions": false
+      }
+    ]
+  },
+  {
+    "fixture": "legacy",
+    "lock": false,
+    "edits": [
+      [
+        "height",
+        120
+      ],
+      [
+        "preserveProfileProportions",
+        false
+      ],
+      [
+        "diameter",
+        88
+      ],
+      [
+        "volume",
+        350
+      ],
+      [
+        "thickness",
+        3
+      ],
+      [
+        "rimRadius",
+        4
+      ],
+      [
+        "fillLevel",
+        65
+      ],
+      [
+        "preserveProfileProportions",
+        true
+      ],
+      [
+        "height",
+        90
+      ]
+    ],
+    "expected": [
+      {
+        "height": 120,
+        "diameter": 80,
+        "volume": 327.450405794254,
+        "thickness": 2,
+        "rimRadius": 0,
+        "fillLevel": 80,
+        "preserveProfileProportions": false
+      },
+      {
+        "height": 120,
+        "diameter": 80,
+        "volume": 327.450405794254,
+        "thickness": 2,
+        "rimRadius": 0,
+        "fillLevel": 80,
+        "preserveProfileProportions": false
+      },
+      {
+        "height": 120,
+        "diameter": 88,
+        "volume": 400.60654594112043,
+        "thickness": 2,
+        "rimRadius": 0,
+        "fillLevel": 80,
+        "preserveProfileProportions": false
+      },
+      {
+        "height": 114.92,
+        "diameter": 84.27,
+        "volume": 350,
+        "thickness": 2,
+        "rimRadius": 0,
+        "fillLevel": 80,
+        "preserveProfileProportions": false
+      },
+      {
+        "height": 117.22,
+        "diameter": 85.96,
+        "volume": 350,
+        "thickness": 3,
+        "rimRadius": 0,
+        "fillLevel": 80,
+        "preserveProfileProportions": false
+      },
+      {
+        "height": 117.32,
+        "diameter": 86.03,
+        "volume": 350,
+        "thickness": 3,
+        "rimRadius": 4,
+        "fillLevel": 80,
+        "preserveProfileProportions": false
+      },
+      {
+        "height": 125.23,
+        "diameter": 91.83,
+        "volume": 350,
+        "thickness": 3,
+        "rimRadius": 4,
+        "fillLevel": 65,
+        "preserveProfileProportions": false
+      },
+      {
+        "height": 125.23,
+        "diameter": 100.18,
+        "volume": 422.05908749524286,
+        "thickness": 3,
+        "rimRadius": 4,
+        "fillLevel": 65,
+        "preserveProfileProportions": true
+      },
+      {
+        "height": 90,
+        "diameter": 72,
+        "volume": 146.87560038929405,
+        "thickness": 3,
+        "rimRadius": 4,
+        "fillLevel": 65,
+        "preserveProfileProportions": true
+      }
+    ]
+  },
+  {
+    "fixture": "legacy",
+    "lock": false,
+    "edits": [
+      [
+        "height",
+        10
+      ],
+      [
+        "diameter",
+        10
+      ]
+    ],
+    "expected": [
+      {
+        "height": 10,
+        "diameter": 80,
+        "volume": 27.33445309097217,
+        "thickness": 2,
+        "rimRadius": 0,
+        "fillLevel": 80,
+        "preserveProfileProportions": false
+      },
+      {
+        "height": 10,
+        "diameter": 10,
+        "volume": 1,
+        "thickness": 2,
+        "rimRadius": 0,
+        "fillLevel": 80,
+        "preserveProfileProportions": false
+      }
+    ]
+  },
+  {
+    "fixture": "legacy",
+    "lock": false,
+    "edits": [
+      [
+        "fillLevel",
+        0
+      ]
+    ],
+    "expected": [
+      {
+        "height": 399.87,
+        "diameter": 319.9,
+        "volume": 240,
+        "thickness": 2,
+        "rimRadius": 0,
+        "fillLevel": 1,
+        "preserveProfileProportions": false
+      }
+    ]
+  },
+  {
+    "fixture": "legacy",
+    "lock": false,
+    "edits": [
+      [
+        "volume",
+        1
+      ]
+    ],
+    "expected": [
+      {
+        "height": 19.07,
+        "diameter": 15.26,
+        "volume": 1,
+        "thickness": 2,
+        "rimRadius": 0,
+        "fillLevel": 80,
+        "preserveProfileProportions": false
+      }
+    ]
+  },
+  {
+    "fixture": "legacy",
+    "lock": false,
+    "edits": [
+      [
+        "thickness",
+        10
+      ]
+    ],
+    "expected": [
+      {
+        "height": 113.21,
+        "diameter": 90.57,
+        "volume": 240,
+        "thickness": 10,
+        "rimRadius": 0,
+        "fillLevel": 80,
+        "preserveProfileProportions": false
+      }
+    ]
+  },
+  {
+    "fixture": "legacy",
+    "lock": false,
+    "edits": [
+      [
+        "rimRadius",
+        10
+      ]
+    ],
+    "expected": [
+      {
+        "height": 96.19,
+        "diameter": 76.95,
+        "volume": 240,
+        "thickness": 2,
+        "rimRadius": 10,
+        "fillLevel": 80,
+        "preserveProfileProportions": false
+      }
+    ]
+  },
+  {
+    "fixture": "legacy",
+    "lock": false,
+    "edits": [
+      [
+        "height",
+        1000
+      ]
+    ],
+    "expected": [
+      {
+        "height": 1000,
+        "diameter": 80,
+        "volume": 2754.01196018212,
+        "thickness": 2,
+        "rimRadius": 0,
+        "fillLevel": 80,
+        "preserveProfileProportions": false
+      }
+    ]
+  },
+  {
+    "fixture": "legacy",
+    "lock": false,
+    "edits": [
+      [
+        "diameter",
+        1000
+      ]
+    ],
+    "expected": [
+      {
+        "height": 100,
+        "diameter": 1000,
+        "volume": 48005.73572681957,
+        "thickness": 2,
+        "rimRadius": 0,
+        "fillLevel": 80,
+        "preserveProfileProportions": false
+      }
+    ]
+  },
+  {
+    "fixture": "legacy",
+    "lock": false,
+    "edits": [
+      [
+        "thickness",
+        10
+      ],
+      [
+        "height",
+        10
+      ],
+      [
+        "diameter",
+        10
+      ]
+    ],
+    "expected": [
+      {
+        "height": 113.21,
+        "diameter": 90.57,
+        "volume": 240,
+        "thickness": 10,
+        "rimRadius": 0,
+        "fillLevel": 80,
+        "preserveProfileProportions": false
+      },
+      {
+        "height": 10,
+        "diameter": 90.57,
+        "volume": 22.4735419712175,
+        "thickness": 10,
+        "rimRadius": 0,
+        "fillLevel": 80,
+        "preserveProfileProportions": false
+      },
+      {
+        "height": 10,
+        "diameter": 10,
+        "volume": 1,
+        "thickness": 10,
+        "rimRadius": 0,
+        "fillLevel": 80,
+        "preserveProfileProportions": false
+      }
+    ]
+  },
+  {
+    "fixture": "legacy",
+    "lock": false,
+    "edits": [
+      [
+        "volume",
+        10000
+      ]
+    ],
+    "expected": [
+      {
+        "height": 322.55,
+        "diameter": 258.04,
+        "volume": 10000,
+        "thickness": 2,
+        "rimRadius": 0,
+        "fillLevel": 80,
+        "preserveProfileProportions": false
+      }
+    ]
+  },
+  {
+    "fixture": "legacy",
+    "lock": false,
+    "edits": [
+      [
+        "height",
+        123.46
+      ],
+      [
+        "diameter",
+        87.65
+      ],
+      [
+        "thickness",
+        2.34
+      ],
+      [
+        "rimRadius",
+        1.23
+      ],
+      [
+        "fillLevel",
+        88.89
+      ],
+      [
+        "volume",
+        234.56
+      ]
+    ],
+    "expected": [
+      {
+        "height": 123.46,
+        "diameter": 80,
+        "volume": 336.98038333935904,
+        "thickness": 2,
+        "rimRadius": 0,
+        "fillLevel": 80,
+        "preserveProfileProportions": false
+      },
+      {
+        "height": 123.46,
+        "diameter": 87.65,
+        "volume": 408.810264981417,
+        "thickness": 2,
+        "rimRadius": 0,
+        "fillLevel": 80,
+        "preserveProfileProportions": false
+      },
+      {
+        "height": 124.26,
+        "diameter": 88.22,
+        "volume": 408.810264981417,
+        "thickness": 2.34,
+        "rimRadius": 0,
+        "fillLevel": 80,
+        "preserveProfileProportions": false
+      },
+      {
+        "height": 124.32,
+        "diameter": 88.27,
+        "volume": 408.810264981417,
+        "thickness": 2.34,
+        "rimRadius": 1.23,
+        "fillLevel": 80,
+        "preserveProfileProportions": false
+      },
+      {
+        "height": 120.22,
+        "diameter": 85.36,
+        "volume": 408.810264981417,
+        "thickness": 2.34,
+        "rimRadius": 1.23,
+        "fillLevel": 88.89,
+        "preserveProfileProportions": false
+      },
+      {
+        "height": 100.84,
+        "diameter": 71.6,
+        "volume": 234.56,
+        "thickness": 2.34,
+        "rimRadius": 1.23,
+        "fillLevel": 88.89,
+        "preserveProfileProportions": false
+      }
+    ]
+  },
+  {
+    "fixture": "legacy",
+    "lock": true,
+    "edits": [
+      [
+        "height",
+        120
+      ]
+    ],
+    "expected": [
+      {
+        "height": 120,
+        "diameter": 96,
+        "volume": 481.14401088596276,
+        "thickness": 2,
+        "rimRadius": 0,
+        "fillLevel": 80,
+        "preserveProfileProportions": true
+      }
+    ]
+  },
+  {
+    "fixture": "legacy",
+    "lock": true,
+    "edits": [
+      [
+        "diameter",
+        95
+      ]
+    ],
+    "expected": [
+      {
+        "height": 118.75,
+        "diameter": 95,
+        "volume": 465.7268902330793,
+        "thickness": 2,
+        "rimRadius": 0,
+        "fillLevel": 80,
+        "preserveProfileProportions": true
+      }
+    ]
+  },
+  {
+    "fixture": "legacy",
+    "lock": true,
+    "edits": [
+      [
+        "volume",
+        300
+      ]
+    ],
+    "expected": [
+      {
+        "height": 103.13,
+        "diameter": 82.51,
+        "volume": 300,
+        "thickness": 2,
+        "rimRadius": 0,
+        "fillLevel": 80,
+        "preserveProfileProportions": true
+      }
+    ]
+  },
+  {
+    "fixture": "legacy",
+    "lock": true,
+    "edits": [
+      [
+        "thickness",
+        3
+      ]
+    ],
+    "expected": [
+      {
+        "height": 98.16,
+        "diameter": 78.53,
+        "volume": 240,
+        "thickness": 3,
+        "rimRadius": 0,
+        "fillLevel": 80,
+        "preserveProfileProportions": true
+      }
+    ]
+  },
+  {
+    "fixture": "legacy",
+    "lock": true,
+    "edits": [
+      [
+        "rimRadius",
+        2
+      ]
+    ],
+    "expected": [
+      {
+        "height": 96.12,
+        "diameter": 76.9,
+        "volume": 240,
+        "thickness": 2,
+        "rimRadius": 2,
+        "fillLevel": 80,
+        "preserveProfileProportions": true
+      }
+    ]
+  },
+  {
+    "fixture": "legacy",
+    "lock": true,
+    "edits": [
+      [
+        "fillLevel",
+        75
+      ]
+    ],
+    "expected": [
+      {
+        "height": 98.04,
+        "diameter": 78.43,
+        "volume": 240,
+        "thickness": 2,
+        "rimRadius": 0,
+        "fillLevel": 75,
+        "preserveProfileProportions": true
+      }
+    ]
+  },
+  {
+    "fixture": "legacy",
+    "lock": true,
+    "edits": [
+      [
+        "preserveProfileProportions",
+        true
+      ]
+    ],
+    "expected": [
+      {
+        "height": 100,
+        "diameter": 80,
+        "volume": 272.3814994374913,
+        "thickness": 2,
+        "rimRadius": 0,
+        "fillLevel": 80,
+        "preserveProfileProportions": true
+      }
+    ]
+  },
+  {
+    "fixture": "legacy",
+    "lock": true,
+    "edits": [
+      [
+        "preserveProfileProportions",
+        false
+      ]
+    ],
+    "expected": [
+      {
+        "height": 100,
+        "diameter": 80,
+        "volume": 240,
+        "thickness": 2,
+        "rimRadius": 0,
+        "fillLevel": 80,
+        "preserveProfileProportions": false
+      }
+    ]
+  },
+  {
+    "fixture": "legacy",
+    "lock": true,
+    "edits": [
+      [
+        "height",
+        120
+      ],
+      [
+        "preserveProfileProportions",
+        false
+      ],
+      [
+        "diameter",
+        88
+      ],
+      [
+        "volume",
+        350
+      ],
+      [
+        "thickness",
+        3
+      ],
+      [
+        "rimRadius",
+        4
+      ],
+      [
+        "fillLevel",
+        65
+      ],
+      [
+        "preserveProfileProportions",
+        true
+      ],
+      [
+        "height",
+        90
+      ]
+    ],
+    "expected": [
+      {
+        "height": 120,
+        "diameter": 96,
+        "volume": 481.14401088596276,
+        "thickness": 2,
+        "rimRadius": 0,
+        "fillLevel": 80,
+        "preserveProfileProportions": true
+      },
+      {
+        "height": 120,
+        "diameter": 96,
+        "volume": 481.14401088596276,
+        "thickness": 2,
+        "rimRadius": 0,
+        "fillLevel": 80,
+        "preserveProfileProportions": false
+      },
+      {
+        "height": 120,
+        "diameter": 88,
+        "volume": 400.60654594112043,
+        "thickness": 2,
+        "rimRadius": 0,
+        "fillLevel": 80,
+        "preserveProfileProportions": false
+      },
+      {
+        "height": 114.92,
+        "diameter": 84.27,
+        "volume": 350,
+        "thickness": 2,
+        "rimRadius": 0,
+        "fillLevel": 80,
+        "preserveProfileProportions": false
+      },
+      {
+        "height": 117.22,
+        "diameter": 85.96,
+        "volume": 350,
+        "thickness": 3,
+        "rimRadius": 0,
+        "fillLevel": 80,
+        "preserveProfileProportions": false
+      },
+      {
+        "height": 117.32,
+        "diameter": 86.03,
+        "volume": 350,
+        "thickness": 3,
+        "rimRadius": 4,
+        "fillLevel": 80,
+        "preserveProfileProportions": false
+      },
+      {
+        "height": 125.23,
+        "diameter": 91.83,
+        "volume": 350,
+        "thickness": 3,
+        "rimRadius": 4,
+        "fillLevel": 65,
+        "preserveProfileProportions": false
+      },
+      {
+        "height": 125.23,
+        "diameter": 100.18,
+        "volume": 422.05908749524286,
+        "thickness": 3,
+        "rimRadius": 4,
+        "fillLevel": 65,
+        "preserveProfileProportions": true
+      },
+      {
+        "height": 90,
+        "diameter": 72,
+        "volume": 146.87560038929405,
+        "thickness": 3,
+        "rimRadius": 4,
+        "fillLevel": 65,
+        "preserveProfileProportions": true
+      }
+    ]
+  },
+  {
+    "fixture": "legacy",
+    "lock": true,
+    "edits": [
+      [
+        "height",
+        10
+      ],
+      [
+        "diameter",
+        10
+      ]
+    ],
+    "expected": [
+      {
+        "height": 10,
+        "diameter": 8,
+        "volume": 1,
+        "thickness": 2,
+        "rimRadius": 0,
+        "fillLevel": 80,
+        "preserveProfileProportions": true
+      },
+      {
+        "height": 12.5,
+        "diameter": 10,
+        "volume": 1,
+        "thickness": 2,
+        "rimRadius": 0,
+        "fillLevel": 80,
+        "preserveProfileProportions": true
+      }
+    ]
+  },
+  {
+    "fixture": "legacy",
+    "lock": true,
+    "edits": [
+      [
+        "fillLevel",
+        0
+      ]
+    ],
+    "expected": [
+      {
+        "height": 399.87,
+        "diameter": 319.9,
+        "volume": 240,
+        "thickness": 2,
+        "rimRadius": 0,
+        "fillLevel": 1,
+        "preserveProfileProportions": true
+      }
+    ]
+  },
+  {
+    "fixture": "legacy",
+    "lock": true,
+    "edits": [
+      [
+        "volume",
+        1
+      ]
+    ],
+    "expected": [
+      {
+        "height": 19.07,
+        "diameter": 15.26,
+        "volume": 1,
+        "thickness": 2,
+        "rimRadius": 0,
+        "fillLevel": 80,
+        "preserveProfileProportions": true
+      }
+    ]
+  },
+  {
+    "fixture": "legacy",
+    "lock": true,
+    "edits": [
+      [
+        "thickness",
+        10
+      ]
+    ],
+    "expected": [
+      {
+        "height": 113.21,
+        "diameter": 90.57,
+        "volume": 240,
+        "thickness": 10,
+        "rimRadius": 0,
+        "fillLevel": 80,
+        "preserveProfileProportions": true
+      }
+    ]
+  },
+  {
+    "fixture": "legacy",
+    "lock": true,
+    "edits": [
+      [
+        "rimRadius",
+        10
+      ]
+    ],
+    "expected": [
+      {
+        "height": 96.19,
+        "diameter": 76.95,
+        "volume": 240,
+        "thickness": 2,
+        "rimRadius": 10,
+        "fillLevel": 80,
+        "preserveProfileProportions": true
+      }
+    ]
+  },
+  {
+    "fixture": "legacy",
+    "lock": true,
+    "edits": [
+      [
+        "height",
+        1000
+      ]
+    ],
+    "expected": [
+      {
+        "height": 1000,
+        "diameter": 800,
+        "volume": 306077.18124627735,
+        "thickness": 2,
+        "rimRadius": 0,
+        "fillLevel": 80,
+        "preserveProfileProportions": true
+      }
+    ]
+  },
+  {
+    "fixture": "legacy",
+    "lock": true,
+    "edits": [
+      [
+        "diameter",
+        1000
+      ]
+    ],
+    "expected": [
+      {
+        "height": 1250,
+        "diameter": 1000,
+        "volume": 599323.1031435473,
+        "thickness": 2,
+        "rimRadius": 0,
+        "fillLevel": 80,
+        "preserveProfileProportions": true
+      }
+    ]
+  },
+  {
+    "fixture": "legacy",
+    "lock": true,
+    "edits": [
+      [
+        "thickness",
+        10
+      ],
+      [
+        "height",
+        10
+      ],
+      [
+        "diameter",
+        10
+      ]
+    ],
+    "expected": [
+      {
+        "height": 113.21,
+        "diameter": 90.57,
+        "volume": 240,
+        "thickness": 10,
+        "rimRadius": 0,
+        "fillLevel": 80,
+        "preserveProfileProportions": true
+      },
+      {
+        "height": 10,
+        "diameter": 8,
+        "volume": 1,
+        "thickness": 10,
+        "rimRadius": 0,
+        "fillLevel": 80,
+        "preserveProfileProportions": true
+      },
+      {
+        "height": 12.5,
+        "diameter": 10,
+        "volume": 1,
+        "thickness": 10,
+        "rimRadius": 0,
+        "fillLevel": 80,
+        "preserveProfileProportions": true
+      }
+    ]
+  },
+  {
+    "fixture": "legacy",
+    "lock": true,
+    "edits": [
+      [
+        "volume",
+        10000
+      ]
+    ],
+    "expected": [
+      {
+        "height": 322.55,
+        "diameter": 258.04,
+        "volume": 10000,
+        "thickness": 2,
+        "rimRadius": 0,
+        "fillLevel": 80,
+        "preserveProfileProportions": true
+      }
+    ]
+  },
+  {
+    "fixture": "legacy",
+    "lock": true,
+    "edits": [
+      [
+        "height",
+        123.46
+      ],
+      [
+        "diameter",
+        87.65
+      ],
+      [
+        "thickness",
+        2.34
+      ],
+      [
+        "rimRadius",
+        1.23
+      ],
+      [
+        "fillLevel",
+        88.89
+      ],
+      [
+        "volume",
+        234.56
+      ]
+    ],
+    "expected": [
+      {
+        "height": 123.46,
+        "diameter": 98.77,
+        "volume": 525.6069251032143,
+        "thickness": 2,
+        "rimRadius": 0,
+        "fillLevel": 80,
+        "preserveProfileProportions": true
+      },
+      {
+        "height": 109.56,
+        "diameter": 87.65,
+        "volume": 362.3826748585584,
+        "thickness": 2,
+        "rimRadius": 0,
+        "fillLevel": 80,
+        "preserveProfileProportions": true
+      },
+      {
+        "height": 110.28,
+        "diameter": 88.23,
+        "volume": 362.3826748585584,
+        "thickness": 2.34,
+        "rimRadius": 0,
+        "fillLevel": 80,
+        "preserveProfileProportions": true
+      },
+      {
+        "height": 110.34,
+        "diameter": 88.28,
+        "volume": 362.3826748585584,
+        "thickness": 2.34,
+        "rimRadius": 1.23,
+        "fillLevel": 80,
+        "preserveProfileProportions": true
+      },
+      {
+        "height": 106.7,
+        "diameter": 85.37,
+        "volume": 362.3826748585584,
+        "thickness": 2.34,
+        "rimRadius": 1.23,
+        "fillLevel": 88.89,
+        "preserveProfileProportions": true
+      },
+      {
+        "height": 92.97,
+        "diameter": 74.39,
+        "volume": 234.56,
+        "thickness": 2.34,
+        "rimRadius": 1.23,
+        "fillLevel": 88.89,
+        "preserveProfileProportions": true
+      }
+    ]
+  }
+]

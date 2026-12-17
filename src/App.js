@@ -9,23 +9,20 @@ import ProfileWorkspace from './components/ProfileWorkspace';
 import { sampleEditorProfile } from './utils/editableProfile';
 import { updateDocument, identifyEditor } from './utils/wareDocument';
 import ProjectFiles from './components/ProjectFiles';
+import { resolveParameterEdit } from './domain/parameterEditing';
 import {
   getCapacityForUsableVolumeMl,
-  getDiameterForCapacity,
   getDimensionsForCapacity,
   getFilledVolumeMl,
   getDefaultCupFillLine,
-  getHeightForCapacity,
   getInternalCapacityMl
 } from './utils/vesselCapacity';
 import {
-  getDiameterForProfileHeight,
-  getHeightForProfileDiameter
+  getDiameterForProfileHeight
 } from './utils/profileDimensions';
 import {
   getCustomProfileCapacityMl,
-  getCustomProfileFillLine,
-  getDimensionsForCustomProfileCapacity
+  getCustomProfileFillLine
 } from './utils/customProfileCapacity';
 
 const initialDimensions = getDimensionsForCapacity(
@@ -115,128 +112,35 @@ function App() {
     setPathStrokeColor(patch.pathStrokeColor);
   };
 
-  const updateFromVolume = (newVolume) => {
-    const targetCapacity = getCapacityForUsableVolumeMl(newVolume, fillLevel);
-    if (customProfile !== null) {
-      const dimensions = getDimensionsForCustomProfileCapacity(
-        targetCapacity, customProfile, height, diameter, thickness, rimRadius
-      );
-      setHeight(dimensions.height);
-      setDiameter(dimensions.diameter);
-      setVolume(newVolume);
-      return;
-    }
-
-    const dimensions = getDimensionsForCapacity(targetCapacity, height, diameter, thickness, rimRadius);
-    setHeight(dimensions.height);
-    setDiameter(dimensions.diameter);
-    setVolume(newVolume);
+  // Keep the existing React state/view bridge for Step 2A. Document identity is
+  // established once; individual adjustments neither clone nor derive the file.
+  const applyParameterEdit = (parameter, value) => {
+    const document = documentRef.current || getProject();
+    const placement = document.placements.find(p => p.id === document.workspace.activePlacementId);
+    const current = {
+      id: placement.designId,
+      dimensions: { volume, height, diameter, thickness, rimRadius, fillLevel, volumeMode: 'usable' },
+      preferences: { mirror, lockRight, preserveProfileProportions }
+    };
+    const next = resolveParameterEdit(current, {
+      type: 'set-parameter', designId: current.id, parameter, value
+    }, customProfile);
+    setHeight(next.dimensions.height);
+    setDiameter(next.dimensions.diameter);
+    setVolume(next.dimensions.volume);
+    setThickness(next.dimensions.thickness);
+    setRimRadius(next.dimensions.rimRadius);
+    setFillLevel(next.dimensions.fillLevel);
+    setPreserveProfileProportions(next.preferences.preserveProfileProportions);
   };
 
-  const updateDiameterFromHeight = (newHeight) => {
-    if (customProfile !== null) {
-      setHeight(newHeight);
-      let nextDiameter = diameter;
-      if (preserveProfileProportions) {
-        nextDiameter = getDiameterForProfileHeight(customProfile, newHeight);
-        setDiameter(nextDiameter);
-      }
-      const capacity = getCustomProfileCapacityMl(customProfile, newHeight, nextDiameter, thickness, rimRadius);
-      setVolume(Math.max(1, getFilledVolumeMl(capacity, fillLevel)));
-      return;
-    }
-
-    const overallHeight = Math.max(newHeight, thickness + 0.1);
-    setHeight(overallHeight);
-    setDiameter(getDiameterForCapacity(
-      getCapacityForUsableVolumeMl(volume, fillLevel), overallHeight, thickness, rimRadius
-    ));
-  };
-
-  const updateHeightFromDiameter = (newDiameter) => {
-    if (customProfile !== null) {
-      setDiameter(newDiameter);
-      let nextHeight = height;
-      if (preserveProfileProportions) {
-        nextHeight = getHeightForProfileDiameter(customProfile, newDiameter);
-        setHeight(nextHeight);
-      }
-      const capacity = getCustomProfileCapacityMl(customProfile, nextHeight, newDiameter, thickness, rimRadius);
-      setVolume(Math.max(1, getFilledVolumeMl(capacity, fillLevel)));
-      return;
-    }
-
-    const overallDiameter = Math.max(newDiameter, thickness * 2 + 0.2);
-    setDiameter(overallDiameter);
-    setHeight(getHeightForCapacity(
-      getCapacityForUsableVolumeMl(volume, fillLevel), overallDiameter, thickness, rimRadius
-    ));
-  };
-
-  const updateThickness = (newThickness) => {
-    const targetCapacity = getCapacityForUsableVolumeMl(volume, fillLevel);
-    if (customProfile !== null) {
-      const dimensions = getDimensionsForCustomProfileCapacity(
-        targetCapacity, customProfile, height, diameter, newThickness, rimRadius
-      );
-      setThickness(newThickness);
-      setHeight(dimensions.height);
-      setDiameter(dimensions.diameter);
-      return;
-    }
-
-    const dimensions = getDimensionsForCapacity(targetCapacity, height, diameter, newThickness, rimRadius);
-    setThickness(newThickness);
-    setHeight(dimensions.height);
-    setDiameter(dimensions.diameter);
-  };
-
-  const updateFillLevel = (newFillLevel) => {
-    const safeFillLevel = Math.max(1, newFillLevel);
-    const targetCapacity = getCapacityForUsableVolumeMl(volume, safeFillLevel);
-    if (customProfile !== null) {
-      const dimensions = getDimensionsForCustomProfileCapacity(
-        targetCapacity, customProfile, height, diameter, thickness, rimRadius
-      );
-      setFillLevel(safeFillLevel);
-      setHeight(dimensions.height);
-      setDiameter(dimensions.diameter);
-      return;
-    }
-
-    const dimensions = getDimensionsForCapacity(targetCapacity, height, diameter, thickness, rimRadius);
-    setFillLevel(safeFillLevel);
-    setHeight(dimensions.height);
-    setDiameter(dimensions.diameter);
-  };
-
-  const updateRimRadius = (newRimRadius) => {
-    const targetCapacity = getCapacityForUsableVolumeMl(volume, fillLevel);
-    if (customProfile !== null) {
-      const dimensions = getDimensionsForCustomProfileCapacity(
-        targetCapacity, customProfile, height, diameter, thickness, newRimRadius
-      );
-      setRimRadius(newRimRadius);
-      setHeight(dimensions.height);
-      setDiameter(dimensions.diameter);
-      return;
-    }
-
-    const dimensions = getDimensionsForCapacity(targetCapacity, height, diameter, thickness, newRimRadius);
-    setRimRadius(newRimRadius);
-    setHeight(dimensions.height);
-    setDiameter(dimensions.diameter);
-  };
-
-  const updateProfileProportionLock = (preserve) => {
-    setPreserveProfileProportions(preserve);
-    if (preserve && customProfile) {
-      const nextDiameter = getDiameterForProfileHeight(customProfile, height);
-      setDiameter(nextDiameter);
-      const capacity = getCustomProfileCapacityMl(customProfile, height, nextDiameter, thickness, rimRadius);
-      setVolume(Math.max(1, getFilledVolumeMl(capacity, fillLevel)));
-    }
-  };
+  const updateDiameterFromHeight = value => applyParameterEdit('height', value);
+  const updateHeightFromDiameter = value => applyParameterEdit('diameter', value);
+  const updateFromVolume = value => applyParameterEdit('targetUsableVolume', value);
+  const updateThickness = value => applyParameterEdit('wallThickness', value);
+  const updateRimRadius = value => applyParameterEdit('rimRadius', value);
+  const updateFillLevel = value => applyParameterEdit('fillPercentage', value);
+  const updateProfileProportionLock = value => applyParameterEdit('preserveProfileProportions', value);
 
   const resetToDefaultProfile = () => {
     const targetCapacity = getCapacityForUsableVolumeMl(volume, fillLevel);
