@@ -114,6 +114,89 @@ A passing file round-trip proves preservation. A physical trial tests usefulness
 
 *Audit references — lines 326–373, 393–476, 692–752 and 934–949.*
 
+## 6B · Stage 2B implementation status
+
+**Status:** Implemented and validated. Step 2C has not begun.
+
+### Architecture implemented
+
+- Added `src/domain/designHistory.js`, a React-, Three.js- and file-independent per-design snapshot history.
+- History is keyed by stable design ID and stores bounded past/future snapshots with operation labels.
+- Each snapshot contains the complete relevant Ware design data: dimensions/preferences, profile source/editor and material state.
+- The implementation is immutable in practice: history entries and transactions clone design snapshots before storing them.
+- The document adapter remains the save/load boundary. History entries do not persist in project JSON.
+- Camera, selection, zoom, 2D/3D mode and panel visibility remain outside design history.
+
+### Editing operations covered
+
+- Height and diameter edits.
+- Usable volume edits.
+- Wall thickness edits.
+- Rim-radius edits.
+- Fill percentage edits.
+- Proportion-lock changes.
+- Profile import/reset changes.
+- Profile Apply as one design edit; profile draft Cancel adds no history entry.
+
+`ProfileEditor` retains its existing local anchor/history stack while a profile draft is open. Unified history begins at profile Apply, not at every draft drag or preview update.
+
+### Transaction boundaries
+
+- Range slider drag: begin on pointer/key interaction and commit on pointer/key release.
+- Number-field edit: live onChange creates an atomic direct design snapshot; no extra Enter/blur commit is required.
+- Parameter changes reached from direct checkboxes/one-shot actions are atomic no-op-aware edits.
+- Profile Apply is one entry.
+- Profile Cancel is not an entry.
+- A new design edit after undo clears the redo branch.
+- History is bounded to 100 entries per design.
+
+### Interface integration
+
+- Undo and Redo buttons were added to the inspector view state section.
+- Buttons disable when no undo or redo exists for the active design.
+- Cmd/Ctrl+Z undoes and Cmd/Ctrl+Shift+Z redoes.
+- Ctrl+Y redoes on Windows-style keyboard handling.
+- Native text-field undo behavior is respected: number/text inputs are excluded from global design undo while focused.
+- Profile-editor undo/redo remains local to the draft while editing.
+- Switching designs does not route undo to another design because history lookup is keyed by the active design ID.
+
+### Remaining limitations
+
+- Multiple-design UI is not implemented, although the domain history store is already keyed independently by design ID.
+- Continuous mouse/trackpad drags outside slider controls are not all covered until the relevant operation participates in the transaction API.
+- Numeric fields currently create direct atomic edits per confirmed onChange event rather than one transaction across a full manual typing sequence; native browser text undo remains native text undo, not design undo.
+- History is in memory only and is not serialized by project save/load.
+- Operation metadata currently has labels and snapshots, but no dedicated history panel or timeline UI.
+- The profile editor retains a separate local 100-entry history; it is intentionally not yet unified with design history until Apply.
+- The current implementation does not add cross-object sync, arrays, deformation, cross-sections or components.
+- Viewport scale behavior and threshold-based camera reframing remain outside history and were preserved separately.
+
+### Validation targets
+
+Existing tests cover domain snapshot history, independent design stacks, redo invalidation, capacity limits and no-op behavior. Integration tests cover App-level parameter undo/redo, profile Apply undo/redo, numeric confirmation, slider interaction boundaries and keyboard shortcuts.
+
+Manual acceptance still needed:
+
+1. Drag one parameter slider and undo once: the complete design should return to the pointer-down state.
+2. Enter a number and confirm it: one undo should remove the edit.
+3. Clear redo by making a new edit after undo.
+4. Undo/redo profile Apply once: source, handles, dimensions and dependent capacity should restore exactly.
+5. Cancel profile editing: no unified history entry should appear.
+6. Confirm zoom, pan, view mode and selection do not appear in undo history.
+
+## 7 · Tests and completion notes
+
+Final validation after Stage 2B:
+
+- 22 test suites passed.
+- 264 tests passed; 1 test skipped.
+- Production build completed successfully.
+- Build retains existing CRA/Browserslist, unused-variable and React exhaustive-deps/test-act warnings.
+- Live browser verification confirmed that a numeric height edit enables Undo and Undo restores the previous height, with Redo subsequently enabled.
+- Live and unit verification confirmed that viewport/camera state is not included in design history entries.
+
+The implementation is complete for the scoped Stage 2B acceptance criteria. Remaining manual acceptance items are detailed above. No Step 2C functionality is included.
+
 ### What follows Stage 2
 
 - **Sections and deformation.** Start with one closed horizontal contour repeated at different heights, then add scale, rotation and several contours with matched points. Validate volume and wall thickness independently before reporting them for non-circular shapes.

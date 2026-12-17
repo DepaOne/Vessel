@@ -43,13 +43,30 @@ test('links imported profile dimensions while preserving proportions by default'
   expect(getNumberInput('Thickness (mm)')).not.toBeDisabled();
 
   fireEvent.change(getNumberInput('Overall height (mm)'), { target: { value: '200' } });
+  fireEvent.blur(getNumberInput('Overall height (mm)'));
   expect(getNumberInput('Overall diameter (mm)')).toHaveValue(80);
 
   fireEvent.click(screen.getByLabelText('Preserve profile proportions'));
   fireEvent.change(getNumberInput('Overall height (mm)'), { target: { value: '250' } });
+  fireEvent.blur(getNumberInput('Overall height (mm)'));
   expect(getNumberInput('Overall diameter (mm)')).toHaveValue(80);
   fireEvent.change(getNumberInput('Overall diameter (mm)'), { target: { value: '100' } });
+  fireEvent.blur(getNumberInput('Overall diameter (mm)'));
   expect(getNumberInput('Overall height (mm)')).toHaveValue(250);
+});
+
+test('profile Apply is undoable as one design edit and Cancel is not', () => {
+  render(<App />);
+
+  fireEvent.click(screen.getByRole('button', { name: 'Edit profile' }));
+  fireEvent.click(screen.getByText('Apply test profile'));
+  expect(screen.getByRole('button', { name: 'Undo' })).not.toBeDisabled();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+  expect(screen.queryByRole('button', { name: 'Reset to Default Shape' })).not.toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Redo' }));
+  expect(screen.getByRole('button', { name: 'Reset to Default Shape' })).toBeInTheDocument();
 });
 
 test('applies the same dimension controls to a profile drawn in the editor', () => {
@@ -58,8 +75,44 @@ test('applies the same dimension controls to a profile drawn in the editor', () 
   fireEvent.click(screen.getByRole('button', { name: 'Edit profile' }));
   fireEvent.click(screen.getByText('Apply test profile'));
   fireEvent.change(getNumberInput('Overall height (mm)'), { target: { value: '200' } });
+  fireEvent.blur(getNumberInput('Overall height (mm)'));
 
   expect(getNumberInput('Overall diameter (mm)')).toHaveValue(80);
+});
+
+test('groups a numeric height edit and supports undo, redo and redo invalidation', () => {
+  render(<App />);
+
+  const height = getNumberInput('Overall height (mm)');
+  const undo = screen.getByRole('button', { name: 'Undo' });
+  const redo = screen.getByRole('button', { name: 'Redo' });
+
+  expect(undo).toBeDisabled();
+  expect(redo).toBeDisabled();
+
+  fireEvent.focus(height);
+  fireEvent.change(height, { target: { value: '200' } });
+  fireEvent.blur(height);
+
+  expect(height).toHaveValue(200);
+  expect(undo).not.toBeDisabled();
+
+  fireEvent.click(undo);
+  expect(height).not.toHaveValue(200);
+  expect(redo).not.toBeDisabled();
+
+  fireEvent.keyDown(window, { key: 'z', metaKey: true, shiftKey: true });
+  expect(height).toHaveValue(200);
+
+  fireEvent.keyDown(window, { key: 'y', ctrlKey: true });
+  expect(height).toHaveValue(200);
+
+  fireEvent.keyDown(window, { key: 'z', metaKey: true });
+  expect(height).not.toHaveValue(200);
+
+  fireEvent.change(height, { target: { value: '180' } });
+  fireEvent.blur(height);
+  expect(redo).toBeDisabled();
 });
 
 test('sizes custom profiles for usable volume and preserves it when thickness changes', () => {
@@ -67,17 +120,21 @@ test('sizes custom profiles for usable volume and preserves it when thickness ch
 
   fireEvent.click(screen.getByText('Import test profile'));
   fireEvent.change(getNumberInput('Usable volume (mL)'), { target: { value: '400' } });
+  fireEvent.blur(getNumberInput('Usable volume (mL)'));
   expect(getNumberInput('Usable volume (mL)')).toHaveValue(400);
 
   fireEvent.change(getNumberInput('Thickness (mm)'), { target: { value: '2' } });
+  fireEvent.blur(getNumberInput('Thickness (mm)'));
   expect(getNumberInput('Usable volume (mL)')).toHaveValue(400);
   expect(screen.getByText(/At 90% fill:/).textContent).toMatch(/400\./);
 
   fireEvent.change(getNumberInput('Rim roundness (mm)'), { target: { value: '4' } });
+  fireEvent.blur(getNumberInput('Rim roundness (mm)'));
   expect(getNumberInput('Usable volume (mL)')).toHaveValue(400);
   expect(screen.getByText(/At 90% fill:/).textContent).toMatch(/400\./);
 
   fireEvent.change(getNumberInput('Fill level (%)'), { target: { value: '80' } });
+  fireEvent.blur(getNumberInput('Fill level (%)'));
   expect(getNumberInput('Usable volume (mL)')).toHaveValue(400);
   expect(screen.getByText(/At 80% fill:/).textContent).toMatch(/400\./);
 });

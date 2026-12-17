@@ -405,6 +405,36 @@ switch input:focus {
   color: var(--panel-bg);
 }
 
+.history-controls {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  margin-top: 8px;
+  border: 1px solid var(--panel-border);
+}
+
+.history-controls button {
+  min-height: 30px;
+  width: 100%;
+  margin: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: 11px;
+}
+
+.history-controls button + button {
+  border-left: 1px solid var(--panel-border);
+}
+
+.history-controls button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.history-controls button:not(:disabled):hover {
+  background: var(--input-bg);
+}
+
 .view-options input {
   position: absolute;
   opacity: 0;

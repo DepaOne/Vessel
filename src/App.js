@@ -11,6 +11,17 @@ import { updateDocument, identifyEditor } from './utils/wareDocument';
 import ProjectFiles from './components/ProjectFiles';
 import { resolveParameterEdit } from './domain/parameterEditing';
 import {
+  beginDesignTransaction,
+  commitDesignTransaction,
+  createDesignHistory,
+  pushDesignEdit,
+  undoDesignHistory,
+  redoDesignHistory,
+  canUndoDesign,
+  canRedoDesign
+} from './domain/designHistory';
+import { getDesignProfilePoints } from './domain/designProfile';
+import {
   getCapacityForUsableVolumeMl,
   getDimensionsForCapacity,
   getFilledVolumeMl,
@@ -59,6 +70,56 @@ function App() {
   const [lockRight, setLockRight] = useState(true);
 
   const documentRef = useRef(null);
+  const historyRef = useRef(createDesignHistory(100));
+  const transactionRef = useRef(null);
+  const [, setHistoryRevision] = useState(0);
+
+  const activeDesignId = () => {
+    const document = documentRef.current;
+    const placement = document?.placements?.find(p => p.id === document.workspace.activePlacementId);
+    return placement?.designId || null;
+  };
+
+  const currentDesignSnapshot = () => {
+    const document = getProject();
+    const designId = activeDesignId();
+    return designId ? document.designs[designId] : null;
+  };
+
+  const replaceActiveDesignSnapshot = (design) => {
+    if (!design || !documentRef.current) return;
+    const document = documentRef.current;
+    const placement = document.placements.find(p => p.id === document.workspace.activePlacementId);
+    if (!placement) return;
+    documentRef.current = {
+      ...document,
+      designs: { ...document.designs, [placement.designId]: design }
+    };
+  };
+
+  const applyDesignSnapshot = (design) => {
+    replaceActiveDesignSnapshot(design);
+    setCustomProfile(design.profile.kind === 'default' ? null : getDesignProfilePoints(design.profile));
+    setEditableProfile(design.profile.kind === 'bezier' ? design.profile.editor : null);
+    setHeight(design.dimensions.height);
+    setDiameter(design.dimensions.diameter);
+    setVolume(design.dimensions.volume);
+    setThickness(design.dimensions.thickness);
+    setRimRadius(design.dimensions.rimRadius);
+    setFillLevel(design.dimensions.fillLevel);
+    setMirror(design.preferences.mirror);
+    setLockRight(design.preferences.lockRight);
+    setPreserveProfileProportions(design.preferences.preserveProfileProportions);
+    setOpacity(design.material.opacity);
+    setMetalness(design.material.metalness);
+    setMaterialRoughness(design.material.roughness);
+    setFlatShading(design.material.flatShading);
+  };
+
+  const setHistoryAndRef = (nextHistory) => {
+    historyRef.current = nextHistory;
+    setHistoryRevision(revision => revision + 1);
+  };
 
   // Save to file
   const getProject = useCallback(() => {
@@ -112,9 +173,36 @@ function App() {
     setPathStrokeColor(patch.pathStrokeColor);
   };
 
+  const beginParameterTransaction = (parameter) => {
+    if (transactionRef.current) return;
+    const design = currentDesignSnapshot();
+    if (!design) return;
+    const labels = {
+      height: 'Change height',
+      diameter: 'Change diameter',
+      targetUsableVolume: 'Change usable volume',
+      wallThickness: 'Change wall thickness',
+      rimRadius: 'Change rim roundness',
+      fillPercentage: 'Change fill percentage',
+      preserveProfileProportions: 'Change proportion lock'
+    };
+    transactionRef.current = beginDesignTransaction(design.id, design, labels[parameter] || 'Change design');
+  };
+
+  const commitParameterTransaction = () => {
+    if (!transactionRef.current) return;
+    const designId = transactionRef.current.designId;
+    const after = documentRef.current?.designs?.[designId] || null;
+    if (after) setHistoryAndRef(commitDesignTransaction(historyRef.current, transactionRef.current, after));
+    transactionRef.current = null;
+  };
+
+  const cancelParameterTransaction = () => { transactionRef.current = null; };
+
   // Keep the existing React state/view bridge for Step 2A. Document identity is
   // established once; individual adjustments neither clone nor derive the file.
   const applyParameterEdit = (parameter, value) => {
+    const directBefore = transactionRef.current ? null : currentDesignSnapshot();
     const document = documentRef.current || getProject();
     const placement = document.placements.find(p => p.id === document.workspace.activePlacementId);
     const current = {
@@ -132,6 +220,33 @@ function App() {
     setRimRadius(next.dimensions.rimRadius);
     setFillLevel(next.dimensions.fillLevel);
     setPreserveProfileProportions(next.preferences.preserveProfileProportions);
+
+    const afterDocument = updateDocument(documentRef.current, {
+      customProfile, editableProfile,
+      mirror, lockRight, preserveProfileProportions,
+      volume: next.dimensions.volume,
+      height: next.dimensions.height,
+      diameter: next.dimensions.diameter,
+      thickness: next.dimensions.thickness,
+      fillLevel: next.dimensions.fillLevel,
+      rimRadius: next.dimensions.rimRadius,
+      activeView, zoom, renderMode, showFillLine, showDimensions, viewport,
+      opacity, metalness, materialRoughness, flatShading,
+      strokeColor, pathStrokeColor,
+    });
+    documentRef.current = afterDocument;
+
+    if (!transactionRef.current && directBefore) {
+      const afterDesign = afterDocument.designs[activeDesignId()];
+      if (afterDesign) {
+        const labels = {
+          height: 'Change height', diameter: 'Change diameter', targetUsableVolume: 'Change usable volume',
+          wallThickness: 'Change wall thickness', rimRadius: 'Change rim roundness',
+          fillPercentage: 'Change fill percentage', preserveProfileProportions: 'Change proportion lock'
+        };
+        setHistoryAndRef(pushDesignEdit(historyRef.current, activeDesignId(), directBefore, afterDesign, labels[parameter] || 'Change design'));
+      }
+    }
   };
 
   const updateDiameterFromHeight = value => applyParameterEdit('height', value);
@@ -142,13 +257,58 @@ function App() {
   const updateFillLevel = value => applyParameterEdit('fillPercentage', value);
   const updateProfileProportionLock = value => applyParameterEdit('preserveProfileProportions', value);
 
+  const beginProfileTransaction = () => {
+    if (transactionRef.current) return;
+    const design = currentDesignSnapshot();
+    if (design) transactionRef.current = beginDesignTransaction(design.id, design, 'Apply profile edit');
+  };
+
+  const commitDirectDesignChange = (before, label, nextState) => {
+    if (!before) return;
+    const afterDocument = updateDocument(documentRef.current, nextState);
+    documentRef.current = afterDocument;
+    const designId = activeDesignId();
+    const afterDesign = designId ? afterDocument.designs[designId] : null;
+    if (afterDesign) setHistoryAndRef(pushDesignEdit(historyRef.current, designId, before, afterDesign, label));
+  };
+
+  const undoDesign = () => {
+    if (transactionRef.current) commitParameterTransaction();
+    const designId = activeDesignId();
+    if (!designId) return;
+    const result = undoDesignHistory(historyRef.current, designId);
+    if (!result.changed) return;
+    setHistoryAndRef(result.history);
+    applyDesignSnapshot(result.design);
+  };
+
+  const redoDesign = () => {
+    if (transactionRef.current) commitParameterTransaction();
+    const designId = activeDesignId();
+    if (!designId) return;
+    const result = redoDesignHistory(historyRef.current, designId);
+    if (!result.changed) return;
+    setHistoryAndRef(result.history);
+    applyDesignSnapshot(result.design);
+  };
+
   const resetToDefaultProfile = () => {
+    const before = currentDesignSnapshot();
     const targetCapacity = getCapacityForUsableVolumeMl(volume, fillLevel);
     const dimensions = getDimensionsForCapacity(targetCapacity, height, diameter, thickness, rimRadius);
     setCustomProfile(null);
     setEditableProfile(null);
     setHeight(dimensions.height);
     setDiameter(dimensions.diameter);
+    commitDirectDesignChange(before, 'Reset to default profile', {
+      customProfile: null, editableProfile: null,
+      mirror, lockRight, preserveProfileProportions,
+      volume, height: dimensions.height, diameter: dimensions.diameter,
+      thickness, fillLevel, rimRadius,
+      activeView, zoom, renderMode, showFillLine, showDimensions, viewport,
+      opacity, metalness, materialRoughness, flatShading,
+      strokeColor, pathStrokeColor
+    });
   };
 
   const toggleView = () => {
@@ -170,7 +330,30 @@ function App() {
   // Zoom controls: + to zoom in, - to zoom out
   useEffect(() => {
     const handleKeyDown = (e) => {
-      if (isEditing || e.target.closest?.('input, textarea, select, [contenteditable]')) return;
+      if (isEditing) return;
+      const target = e.target;
+      const nativeTextInput = target?.isContentEditable || target?.tagName === 'TEXTAREA' ||
+        (target?.tagName === 'INPUT' && ['text', 'number', 'email', 'search', 'tel', 'url', 'password'].includes(target.type));
+      if (nativeTextInput) {
+        if (target?.tagName === 'INPUT' && target.type === 'number' && e.key === 'Enter') {
+          e.preventDefault();
+          commitParameterTransaction();
+          target.blur();
+        }
+        return;
+      }
+
+      const modifier = e.metaKey || e.ctrlKey;
+      if (modifier && e.key.toLowerCase() === 'z') {
+        e.preventDefault();
+        if (e.shiftKey) redoDesign(); else undoDesign();
+        return;
+      }
+      if (e.ctrlKey && e.key.toLowerCase() === 'y') {
+        e.preventDefault();
+        redoDesign();
+        return;
+      }
       if (e.key === '+' || e.key === '=') setZoom(z => Math.min(z + 0.1, 5));
       if (e.key === '-') setZoom(z => Math.max(z - 0.1, 0.1));
     };
@@ -210,35 +393,88 @@ function App() {
 
   // Also, let's make sure the handleProfileImported doesn't get recreated on every render:
   const handleProfileImported = useCallback((points) => {
+    const before = currentDesignSnapshot();
     console.log('App.js - Profile imported:', points);
     setCustomProfile(points);
     setEditableProfile(null);
+    let nextHeight = height;
+    let nextDiameter = diameter;
     const profileDiameter = getDiameterForProfileHeight(points, height);
     if (profileDiameter > 0) {
+      nextDiameter = profileDiameter;
       setDiameter(profileDiameter);
       const capacity = getCustomProfileCapacityMl(points, height, profileDiameter, thickness, rimRadius);
-      setVolume(Math.max(1, getFilledVolumeMl(capacity, fillLevel)));
+      const nextVolume = Math.max(1, getFilledVolumeMl(capacity, fillLevel));
+      setVolume(nextVolume);
+      commitDirectDesignChange(before, 'Import profile', {
+        customProfile: points, editableProfile: null,
+        mirror, lockRight, preserveProfileProportions,
+        volume: nextVolume, height: nextHeight, diameter: nextDiameter,
+        thickness, fillLevel, rimRadius,
+        activeView, zoom, renderMode, showFillLine, showDimensions, viewport,
+        opacity, metalness, materialRoughness, flatShading,
+        strokeColor, pathStrokeColor
+      });
+    } else {
+      commitDirectDesignChange(before, 'Import profile', {
+        customProfile: points, editableProfile: null,
+        mirror, lockRight, preserveProfileProportions,
+        volume, height: nextHeight, diameter: nextDiameter,
+        thickness, fillLevel, rimRadius,
+        activeView, zoom, renderMode, showFillLine, showDimensions, viewport,
+        opacity, metalness, materialRoughness, flatShading,
+        strokeColor, pathStrokeColor
+      });
     }
     console.log('App.js - customProfile state set to:', points);
-  }, [height, thickness, fillLevel, rimRadius]);
+  }, [height, diameter, thickness, fillLevel, rimRadius, mirror, lockRight, preserveProfileProportions, activeView, zoom, renderMode, showFillLine, showDimensions, viewport, opacity, metalness, materialRoughness, flatShading, strokeColor, pathStrokeColor]);
 
   const handleProfileFromEditor = useCallback((pathData, model) => {
     const { svgPathToPoints, normalizeProfile } = require('./utils/svgProfile');
     const { points } = svgPathToPoints(pathData);
     const norm = model ? sampleEditorProfile(model.anchors) : normalizeProfile(points);
     if (!norm || norm.length < 2) return;
-    setEditableProfile(model ? identifyEditor(model, editableProfile) : null);
+    const before = transactionRef.current?.before || currentDesignSnapshot();
+    const nextEditable = model ? identifyEditor(model, editableProfile) : null;
     if (model) { setMirror(model.mirror); setLockRight(model.lockRight); }
+    setEditableProfile(nextEditable);
     setCustomProfile(norm);
+    let nextHeight = height;
+    let nextDiameter = diameter;
+    let nextVolume = volume;
     const profileDiameter = getDiameterForProfileHeight(norm, height);
     if (profileDiameter > 0) {
+      nextDiameter = profileDiameter;
       setDiameter(profileDiameter);
       const capacity = getCustomProfileCapacityMl(norm, height, profileDiameter, thickness, rimRadius);
-      setVolume(Math.max(1, getFilledVolumeMl(capacity, fillLevel)));
+      nextVolume = Math.max(1, getFilledVolumeMl(capacity, fillLevel));
+      setVolume(nextVolume);
     }
     setIsEditing(false);
     setActiveView('3D');
-  }, [height, thickness, fillLevel, rimRadius, editableProfile]);
+
+    const nextDocument = updateDocument(documentRef.current, {
+      customProfile: norm, editableProfile: nextEditable,
+      mirror: model?.mirror ?? mirror, lockRight: model?.lockRight ?? lockRight,
+      preserveProfileProportions,
+      volume: nextVolume, height: nextHeight, diameter: nextDiameter,
+      thickness, fillLevel, rimRadius,
+      activeView: '3D', zoom, renderMode, showFillLine, showDimensions, viewport,
+      opacity, metalness, materialRoughness, flatShading,
+      strokeColor, pathStrokeColor
+    });
+    documentRef.current = nextDocument;
+    const designId = activeDesignId();
+    const after = designId ? nextDocument.designs[designId] : null;
+    if (before && after) {
+      if (transactionRef.current) {
+        setHistoryAndRef(commitDesignTransaction(historyRef.current, transactionRef.current, after));
+        transactionRef.current = null;
+      } else {
+        setHistoryAndRef(pushDesignEdit(historyRef.current, designId, before, after, 'Apply profile edit'));
+      }
+    }
+  }, [height, diameter, volume, thickness, fillLevel, rimRadius, editableProfile, mirror, lockRight, preserveProfileProportions, activeView, zoom, renderMode, showFillLine, showDimensions, viewport, opacity, metalness, materialRoughness, flatShading, strokeColor, pathStrokeColor]);
 
   const calculatedCapacity = customProfile
     ? getCustomProfileCapacityMl(customProfile, height, diameter, thickness, rimRadius)
@@ -258,7 +494,7 @@ function App() {
           strokeColor={strokeColor} zoom={zoom} renderMode={renderMode} showFillLine={showFillLine} showDimensions={showDimensions} onDimensionsChange={setShowDimensions}
           roughness={roughness} opacity={opacity} metalness={metalness}
           materialRoughness={materialRoughness} flatShading={flatShading}
-          onApply={handleProfileFromEditor} onCancel={() => setIsEditing(false)} />
+          onApply={handleProfileFromEditor} onCancel={() => { cancelParameterTransaction(); setIsEditing(false); }} />
       ) : null}
       <div className="container" hidden={isEditing} style={isEditing ? { display: 'none' } : undefined}>
         <div className="visualization-container">
@@ -320,12 +556,16 @@ function App() {
                 <label><input type="radio" name="view" checked={activeView === '2D'} onChange={() => setActiveView('2D')} /> 2D</label>
                 <label><input type="radio" name="view" checked={activeView === '3D'} onChange={() => setActiveView('3D')} /> 3D</label>
               </div>
+              <div className="history-controls" role="group" aria-label="Design history">
+                <button type="button" onClick={undoDesign} disabled={!canUndoDesign(historyRef.current, activeDesignId())}>Undo</button>
+                <button type="button" onClick={redoDesign} disabled={!canRedoDesign(historyRef.current, activeDesignId())}>Redo</button>
+              </div>
             </div>
           </div>
           <div className="inspector-content">
             <section className="inspector-section" aria-labelledby="section-profile">
               <h2 id="section-profile">Profile</h2>
-              <button className="edit-profile-button" onClick={() => setIsEditing(true)}>Edit profile</button>
+              <button className="edit-profile-button" onClick={() => { beginProfileTransaction(); setIsEditing(true); }}>Edit profile</button>
               {customProfile && !editableProfile && <p className="control-note">Imported outlines reopen as editable points.</p>}
               <SVGImporter onProfileImported={handleProfileImported} />
               {customProfile && (
@@ -348,6 +588,8 @@ function App() {
                 max={10000}
                 value={volume}
                 onChange={updateFromVolume}
+              onInteractionStart={() => beginParameterTransaction('targetUsableVolume')}
+              onInteractionEnd={commitParameterTransaction}
               />
               <div className="capacity-readout">
                 Calculated capacity: {calculatedCapacity.toFixed(1)} mL
@@ -361,6 +603,8 @@ function App() {
                 max={100}
                 value={fillLevel}
                 onChange={updateFillLevel}
+              onInteractionStart={() => beginParameterTransaction('fillPercentage')}
+              onInteractionEnd={commitParameterTransaction}
               />
               <div className="control-group">
                 <label>
@@ -383,6 +627,8 @@ function App() {
                 step={0.1}
                 value={height}
                 onChange={updateDiameterFromHeight}
+              onInteractionStart={() => beginParameterTransaction('height')}
+              onInteractionEnd={commitParameterTransaction}
               />
               <SliderWithInput
                 id="diameter"
@@ -392,6 +638,8 @@ function App() {
                 step={0.1}
                 value={diameter}
                 onChange={updateHeightFromDiameter}
+              onInteractionStart={() => beginParameterTransaction('diameter')}
+              onInteractionEnd={commitParameterTransaction}
               />
               {customProfile !== null && (
                 <div className="control-group">
@@ -413,6 +661,8 @@ function App() {
                 step={0.1}
                 value={thickness}
                 onChange={updateThickness}
+              onInteractionStart={() => beginParameterTransaction('wallThickness')}
+              onInteractionEnd={commitParameterTransaction}
               />
               <SliderWithInput
                 id="rimRadius"
@@ -422,6 +672,8 @@ function App() {
                 step={0.1}
                 value={rimRadius}
                 onChange={updateRimRadius}
+              onInteractionStart={() => beginParameterTransaction('rimRadius')}
+              onInteractionEnd={commitParameterTransaction}
               />
               <SliderWithInput
                 id="roughness"

@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 
-const SliderWithInput = ({ id, label, min, max, step = 1, value, onChange, disabled = false }) => {
+const SliderWithInput = ({ id, label, min, max, step = 1, value, onChange, disabled = false, onInteractionStart, onInteractionEnd }) => {
   const [inputValue, setInputValue] = useState(String(value));
 
   useEffect(() => {
@@ -38,6 +38,15 @@ const SliderWithInput = ({ id, label, min, max, step = 1, value, onChange, disab
           value={value}
           disabled={disabled}
           onChange={handleSliderChange}
+          onPointerDown={onInteractionStart}
+          onPointerUp={onInteractionEnd}
+          onPointerCancel={onInteractionEnd}
+          onKeyDown={(event) => {
+            if (['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','PageUp','PageDown','Home','End'].includes(event.key)) onInteractionStart?.();
+          }}
+          onKeyUp={(event) => {
+            if (['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','PageUp','PageDown','Home','End'].includes(event.key)) onInteractionEnd?.();
+          }}
         />
         <input
           type="number"
