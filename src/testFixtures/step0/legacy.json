@@ -1,0 +1,31 @@
+{
+  "type": "vessel-project",
+  "version": 1,
+  "name": "Synthetic legacy sampled baseline",
+  "profile": {
+    "data": [
+      {
+        "x": 0,
+        "y": 0
+      },
+      {
+        "x": 30,
+        "y": 0
+      },
+      {
+        "x": 40,
+        "y": 100
+      }
+    ]
+  },
+  "dimensions": {
+    "height": 100,
+    "diameter": 80,
+    "thickness": 2,
+    "volume": 300,
+    "fillLevel": 80
+  },
+  "view": {
+    "showFillLine": true
+  }
+}

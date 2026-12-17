@@ -35,14 +35,21 @@ body {
 
 .svg-container,
 .three-d-container {
+  position: relative;
   width: 100%;
   height: 100%;
 }
 
+.svg-camera-controls {
+  z-index: 12;
+}
+
 .controls {
   width: 300px;
-  padding: 20px;
-  overflow-y: auto;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
   background: var(--panel-bg);
   border: 0.75px solid var(--panel-border);
   border-radius: 0px;
@@ -55,11 +62,15 @@ body {
 }
 
 .slider-with-input {
-  margin-bottom: 20px;
+  margin-bottom: 16px;
 }
 
 .capacity-readout {
-  margin: -14px 0 20px;
+  margin: -4px 0 16px;
+  padding: 10px 12px;
+  background: var(--input-bg);
+  line-height: 1.6;
+  font-variant-numeric: tabular-nums;
   color: var(--text);
   font-size: 11px;
 }
@@ -82,7 +93,7 @@ body {
 .slider-with-input label {
   display: block;
   margin-bottom: 5px;
-  color: #333;
+  color: var(--text);
   /* Label text color */
   font-size: 12px;
   /* Label font size */
@@ -90,7 +101,7 @@ body {
   /* Label font weight */
 }
 
-.slider-with-input .input-group {
+.slider-with-input .slider-input-wrapper {
   display: flex;
   align-items: center;
 }
@@ -98,10 +109,11 @@ body {
 /* Styling for the range input (slider) */
 .slider-with-input input[type="range"] {
   flex: 1;
-  margin-right: 10px;
+  margin-right: 12px;
   -webkit-appearance: none;
   appearance: none;
-  width: 50%;
+  width: 0;
+  min-width: 0;
   height: 0.5px;
   background: var(--slider-track);
   outline: none;
@@ -122,6 +134,7 @@ body {
   cursor: pointer;
   border-radius: 0%;
 }
+
 .slider-with-input input[type="range"]::-moz-range-thumb {
   width: 4px;
   height: 12px;
@@ -146,12 +159,15 @@ body {
 .slider-with-input input[type="range"]:hover {
   background: var(--slider-track-hover);
 }
+
 .slider-with-input input[type="range"]:focus {
   background: var(--slider-track-focus);
 }
+
 .slider-with-input input[type="number"]:hover {
   border-color: var(--input-border);
 }
+
 .slider-with-input input[type="number"]:focus {
   border-color: var(--input-border);
   outline: none;
@@ -162,7 +178,7 @@ body {
 .controls button {
   width: 100%;
   padding: 10px;
-  margin-bottom: 20px;
+  margin-bottom: 0;
   background-color: var(--panel-bg);
   color: var(--text);
   border: 1px solid var(--panel-border);
@@ -194,10 +210,12 @@ body {
   transition: all 0.3s ease;
   box-shadow: 0 0.5px 1.5px rgba(0, 0, 0, 0.2);
 }
+
 .view-toggle-button:hover {
   background-color: var(--btn-primary-bg-hover);
   box-shadow: 0 2px 4px rgba(41, 41, 41, 0.3);
 }
+
 .view-toggle-button:active {
   background-color: var(--btn-primary-bg-hover);
   box-shadow: 0 0.5px 1px rgba(0, 0, 0, 0.1);
@@ -206,26 +224,34 @@ body {
 
 /* App header */
 .app-header {
-  font-family: 'HKGrotesk-Bold', sans-serif;
+  font-family: 'HKGrotesk', sans-serif;
+  font-weight: 700;
   font-size: 18px;
   color: var(--text);
   text-align: left;
-  margin-bottom: 20px;
-  padding-bottom: 20px;
+  margin: 0;
+  padding: 20px 20px 16px;
   letter-spacing: 0.1em;
 }
 
 /* Switch */
-.switch { /* ...existing geometry... */ }
+.switch {
+  /* ...existing geometry... */
+}
+
 .slider {
   position: absolute;
   cursor: pointer;
-  top: 0; left: 0; right: 0; bottom: 0;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
   background-color: var(--switch-bg);
   transition: .4s;
   border: none !important;
   outline: none !important;
 }
+
 .slider:before {
   position: absolute;
   content: "";
@@ -236,7 +262,8 @@ body {
   background-color: var(--switch-knob);
   transition: .4s;
 }
-input:checked + .slider {
+
+input:checked+.slider {
   background-color: var(--switch-active-bg);
 }
 
@@ -268,4 +295,242 @@ switch input:focus {
 .control-group input[type="range"] {
   width: 100%;
   margin-top: 5px;
+}
+
+/* Inspector hierarchy */
+.controls button,
+.controls input {
+  font-family: inherit;
+}
+
+.inspector-view {
+  padding: 0 20px 20px;
+  border-bottom: 1px solid var(--panel-border);
+}
+
+.inspector-content {
+  flex: 1;
+  min-height: 0;
+  overflow-y: scroll;
+  overflow-x: hidden;
+  scrollbar-width: 2px;
+  scrollbar-color: color-mix(in srgb, var(--text) 38%, transparent) transparent;
+  scrollbar-gutter: stable;
+}
+
+.inspector-content::-webkit-scrollbar {
+  width: 2px;
+}
+
+.inspector-content::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.inspector-content::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--text) 28%, transparent);
+  border: 0;
+  border-radius: 2px;
+}
+
+.inspector-content::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--text) 48%, transparent);
+}
+
+.inspector-section {
+  padding: 20px;
+  border-bottom: 1px solid var(--panel-border);
+}
+
+.inspector-section:last-child {
+  border-bottom: 0;
+}
+
+.inspector-section h2 {
+  margin: 0 0 18px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+}
+
+.inspector-section> :last-child {
+  margin-bottom: 0;
+}
+
+.control-group {
+  margin-bottom: 16px;
+  font-size: 12px;
+}
+
+.control-group>label {
+  display: block;
+  margin-bottom: 8px;
+}
+
+.controls input[type="checkbox"],
+.controls input[type="radio"] {
+  accent-color: var(--text);
+  vertical-align: middle;
+  margin: 0 5px 0 0;
+}
+
+.inspector-view .control-group,
+.inspector-view .control-group>label {
+  margin-bottom: 0;
+}
+
+.inspector-view .control-group>label {
+  margin-bottom: 8px;
+}
+
+.view-options {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  border: 1px solid var(--panel-border);
+}
+
+.view-options label {
+  position: relative;
+  padding: 9px 0;
+  text-align: center;
+  cursor: pointer;
+}
+
+.view-options label+label {
+  border-left: 1px solid var(--panel-border);
+}
+
+.view-options label:has(input:checked) {
+  background: var(--text);
+  color: var(--panel-bg);
+}
+
+.view-options input {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+}
+
+.view-options label:has(input:focus-visible),
+.controls button:focus-visible,
+.controls input:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 3px;
+}
+
+.control-note {
+  margin-top: 8px;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.svg-importer {
+  margin-bottom: 12px;
+}
+
+.import-point-data {
+  margin-top: 10px;
+  font-size: 11px;
+}
+
+.import-point-data summary {
+  cursor: pointer;
+}
+
+.import-point-data pre {
+  max-height: 160px;
+  overflow: auto;
+}
+
+.color-picker-wrapper {
+  display: flex;
+  align-items: center;
+}
+
+.color-picker-wrapper input {
+  width: 32px;
+  height: 28px;
+  padding: 2px;
+  border: 1px solid var(--panel-border);
+  background: var(--panel-bg);
+  cursor: pointer;
+}
+
+.color-value {
+  font-variant-numeric: tabular-nums;
+}
+
+.project-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  padding: 16px 20px;
+  border-top: 1px solid var(--panel-border);
+}
+
+@media (max-width: 600px) {
+  .controls {
+    width: min(280px, calc(100vw - 24px));
+    right: 12px;
+    top: 12px;
+    bottom: 12px;
+  }
+}
+
+.controls .edit-profile-button {
+  margin-bottom: 12px;
+  background: var(--btn-primary-bg);
+  color: var(--btn-primary-text);
+  border-color: var(--btn-primary-bg);
+}
+
+.project-files {
+  flex-shrink: 0;
+  padding: 12px 20px;
+  border-top: 1px solid var(--panel-border);
+}
+
+.project-files>label {
+  display: block;
+  font-size: 11px;
+  margin-bottom: 6px;
+}
+
+.project-files>input:not([hidden]) {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 7px 8px;
+  font-size: 12px;
+  color: var(--text);
+  background: var(--input-bg);
+  border: 1px solid var(--input-border);
+}
+
+.project-files .project-actions {
+  grid-template-columns: repeat(auto-fit, minmax(60px, 1fr));
+  padding: 8px 0 0;
+  border: 0;
+  gap: 6px;
+}
+
+.project-files button {
+  padding: 8px 4px;
+}
+
+.project-files button:disabled {
+  opacity: .5;
+  cursor: default;
+}
+
+.file-help,
+.file-status {
+  font-size: 10px;
+  line-height: 1.4;
+  margin: 8px 0 0;
+  overflow-wrap: anywhere;
+}
+
+.file-status:empty {
+  display: none;
 }

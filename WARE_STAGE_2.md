@@ -1,0 +1,151 @@
+# Ware · Stage 2
+
+**Designing a family of vessels**  
+17 December 2026  ·  Product and engineering plan for Vessel  ·  Proposed scope
+
+## The first studio session worth building
+
+Open the existing Skinny Dip beaker. Put a second version alongside it. Make one wider and lower, keeping the usable capacity fixed. Compare them at the same scale, flick between them from the same camera angle, pick one and save. Reopen tomorrow. The originals, edits, ratings and arrangement should all be exactly where you left them.
+
+That is the first release target. It tests the most important architectural decisions with a real piece of work. A shelf of two designs is enough to start. Once it works, let the shelf expand into a canvas.
+
+**Stage 2 is complete when** you can generate a family from two designs, keep the best candidates, refine them independently and recover the project reliably. Printing gets its own acceptance tests and can progress alongside the design tools.
+
+## 1 · What the audit tells us
+
+The 17 December audit covers the working tree on `feature/cup-design-controls`, including local changes. It reports 50 passing tests across 14 suites and a successful production build with warnings. These are reported results. Recheck the actual checkout before starting.
+
+| Existing work | Decision |
+|---|---|
+| Bézier anchors, handles, segment insertion and draft preview | Keep the editor. Give its data a home outside the component. |
+| Capacity solvers, custom wall construction and fill line | Preserve the current results first. Test and improve each calculation separately. |
+| SVG sections, dimensions and camera framing | Reuse them in the first comparison. Add a common scale and baseline. |
+| Project files, version handling and legacy import | Extend the existing loader. Keep the original project untouched on migration. |
+| Parameter handlers in `App.js` | Move one edit rule at a time into testable JavaScript functions. |
+| Scene construction in `Cylinder.js` | Separate scene lifetime from changes to geometry, camera and appearance. |
+
+The geometry is partly independent already. Maths lives in utilities, decisions about what must stay fixed live in the interface, and the renderer builds the final mesh. Those boundaries explain where to start.
+
+*Audit references — lines 1–6, 74–83, 134–236, 279–324, 638–690 and 754–768.*
+
+## 2 · How the studio works
+
+### Three views of the same designs
+
+**Canvas** holds drawings at a common physical scale. Drag to rearrange, select a group to compare, and zoom into a profile for precise work. Start with elevations and sections. Add snapping to axis, baseline, guides and significant points before introducing more specialised drawing aids.
+
+**Focus** opens the selection in 3D with the inspector. The first version can switch between two pieces in a single viewport. Hold the camera and scale steady so an increase in diameter remains visible. Later, frame a group together or let the user orbit a single piece. Escape returns to the same selection, pan and zoom. An open profile draft must be resolved explicitly.
+
+**Catalogue** starts as a filtered view of this project. Give each design a pick flag, zero to five stars and membership of any number of collections. A design can belong to both “Skinny Dip” and “Foot tests”. Show in Canvas returns you to the drawing. Removing it from a collection preserves the design. A cross-project archive can follow once file identity and indexing are dependable.
+
+### Three kinds of work within each view
+
+| Discipline | First useful action | Later possibilities |
+|---|---|---|
+| Construction | Adjust the section while watching capacity and proportions | Grids, curvature, lofted sections, push/pull and mathematical deformation |
+| Composition | Compare two pieces at actual relative size | Place a cup on a saucer, test clearances, position handles and spouts |
+| Exploration | Duplicate, vary, compare and pick | Editable sequences, selective synchronisation and saved families |
+
+Keep the canvas sparse. Show dimensions and edit handles on selection. Keep production warnings accessible even when annotations are hidden.
+
+### The distinction that protects experiments
+
+A **design** describes a piece. A **placement** puts a drawing of it somewhere on a canvas. An **assembly** says how real pieces fit together. Moving the saucer drawing across the sheet must never move it from beneath the cup in a saved set.
+
+- **Duplicate** makes an independent design with new identities. The original survives every edit.
+- **Another view** places the same design again. An edit is visible in both places.
+- **Sync** applies selected settings once, with a preview of affected pieces and a single undo.
+- **Link** keeps a relationship live. Introduce this later with visible dependencies, conflict handling and an unlink action.
+
+A picked variation from a live array deserves special care. Picking it should capture that exact version as an independent design with a record of its origins. Changing the endpoints tomorrow must never change yesterday’s favourite.
+
+## 3 · Technical decisions
+
+Start with plain JavaScript, React, the existing utilities and a reducer. The following names describe proposed responsibilities. Introduce modules only as a milestone needs them.
+
+| Owner | Contents |
+|---|---|
+| Project document | Schema version, project ID, units, designs by stable ID, placements, collections and eventually assemblies and generators |
+| Design | Source profile, dimensions, explicit constraints, material choices, metadata and rating |
+| Workspace | Active selection, viewport, camera, display mode and open draft. Save useful view preferences separately from design history. |
+| Geometry calculations | Sampled outlines, cavity, bounds, capacity, fill height and diagnostics derived from the design |
+| Renderer | Disposable meshes, buffers, materials, lighting and thumbnails. Rebuildable from source data. |
+
+**Keep one authoritative description of each profile.** Preserve the default generator, editable Bézier curves and legacy point-only imports as distinct source types. For curves, retain stable anchor IDs, handle coordinates and segment types. When a legacy file contains both anchors and samples, check the reconstructed outline against the stored one before choosing a source. Preserve incompatible data and flag it for review. Never invent lost handles.
+
+**Use millimetres for lengths and millilitres for capacity.** Record what the user intends to hold fixed. Distinguish target usable volume, actual usable volume at the selected fill percentage, and brim capacity. Display an unsatisfied constraint rather than silently changing a locked value. Preserve existing solving behaviour until a deliberate change is covered by tests.
+
+**Use one edit path.** An edit names its target design and the user's action. A pure function resolves the parameters and returns the next design or a reason the edit failed. Both views consume the same calculated result. While dragging, update the draft. Apply commits one undoable edit. Cancel removes the draft. Undo during a draft stays local. Pan, zoom and orbit stay out of design history.
+
+**Keep graphics work proportional to what is visible.** Draw lightweight SVG outlines on the sheet and use a shared Three.js scene in Focus. Changing a rating should perform no geometry work. Orbiting should leave the mesh intact. Cache by geometry inputs and quality. Measure visible object count, drag latency, rebuilds and memory on real hardware before choosing workers or a different renderer.
+
+**Preserve files.** Load a legacy vessel as one design and one placement. Validate before replacing the open document. Use Save As for the first upgraded save, including when a browser file handle is available. Preserve the previous file, document and selection on failed import. Persist neither GPU objects nor temporary drafts.
+
+## 4 · Build order and acceptance tests
+
+Each row is a stopping point with a working application. Run the tests and production build at every step. Record any change to existing behaviour explicitly.
+
+| Step | Deliverable | Proof before moving on |
+|---|---|---|
+| 0 · Baseline | Representative project fixtures and tests for existing behaviour | A default cup, editable custom cup and older sampled profile open correctly. Apply, Cancel, save and reopen preserve the expected results. |
+| 1 · One design | Versioned document around the current vessel. Same interface. | Old projects migrate and round-trip. No lost curves, changed dimensions or accidental overwrite. A malformed project leaves existing work intact. |
+| 2 · Editing | Extract dimension and volume rules. Add a committed edit history. | Test changing height, diameter, thickness, rim, fill and proportion lock. One continuous edit undoes in one step. Cancel changes nothing. |
+| 3 · Two beakers | Duplicate, select, show side by side, switch in Focus, rate and save. | Run the opening studio session. Editing B leaves A unchanged. Verify the same after undo, redo and reopen. |
+| 4 · Free canvas | Placements, hit testing, pan, zoom, multi-selection and group Focus | Compare six pieces at one scale. Return to the exact same view. Rearranging drawings does not affect dimensions, volume or physical relationships. |
+| 5 · Catalogue | Project grid, collections, ratings, filters and selective one-off sync | Sync wall thickness across three designs with an explicit rule for what stays fixed. Preview dimensions and capacity changes, flag conflicts, then undo the entire action. |
+| 6 · First generator | Two compatible endpoints and five intermediate beakers | Show seven evenly spaced variants including both endpoints. Change an endpoint, preserve a picked intermediate and reproduce the result after reopen. |
+
+For the first generator, use a single compatible profile family. Interpolate a chosen dimension and solve its counterpart for a shared capacity where feasible. Mark impossible results. Add morphing between different curves later, matching landmarks such as the foot, shoulder and rim before interpolating between them.
+
+## 5 · From screen to clay
+
+Start geometry tests with step 0. Once the design calculations are separate, a single-vessel prototype export can progress alongside the canvas. Neither depends on a full catalogue.
+
+**The first geometry risk is losing the line you drew.** The custom wall calculation keeps the greatest radius at a repeated height. A flat ledge with two radii at the same height can therefore lose a corner. The approximate inner offset can also cross itself near a tight curve. Keep the ordered source curve intact, detect unsupported shapes and show where they fail. Never silently simplify them for manufacture.
+
+| Test piece | What to check |
+|---|---|
+| Straight cylinder and taper | Compare capacity and fill height against independent analytical calculations. |
+| Skinny Dip beaker | Compare known dimensions, editable profile and capacity before and after migration. Use a real saved project if available. |
+| Ledge, tight concavity, heavy rim | Preserve the source. Inspect joins, smallest wall thickness and self-intersections. Explicitly block invalid output. |
+| First print | Build a clean mesh without visual surface noise. Check seams, poles, winding, manifold edges, intersections, degenerate faces and dimensions. Verify scale in a slicer, print and measure. |
+
+A passing file round-trip proves preservation. A physical trial tests usefulness. Record intended fired size, prototype size and material-specific shrinkage separately. Keep mould release, parting surfaces, registration and case mould construction as later engineering work with actual casting trials.
+
+*Audit references — lines 326–373, 393–476, 692–752 and 934–949.*
+
+### What follows Stage 2
+
+- **Sections and deformation.** Start with one closed horizontal contour repeated at different heights, then add scale, rotation and several contours with matched points. Validate volume and wall thickness independently before reporting them for non-circular shapes.
+- **Sets and attachments.** Start with separate cup and saucer geometry and explicit seating relationships. Then test a handle as a positioned sweep. A printable joint and a spout with an open passage each require their own validation.
+- **Production.** Prove a single simple shape through prototype, case mould, working mould and cast before generalising to multi-part tooling.
+
+## 6 · First instruction for Codex in VS Code
+
+Run this in the Vessel checkout. Limit the first pass to step 0.
+
+```text
+Read CURRENT_STATE.md and inspect the current working tree. Report the branch,
+commit and any local edits. Preserve all existing work. Do not reset, stash,
+commit, change dependencies or modify application behaviour.
+
+Run the existing non-watch test suite and production build. Record the actual
+results and warnings. Compare them with the audit. If the baseline fails,
+isolate and report the failure before making any changes.
+
+Add only focused tests and small representative project fixtures for the
+current behaviour that is not already covered. Reuse the existing test setup.
+Cover a default cup, a custom editable Bezier profile and a legacy point-only
+project. If a real Skinny Dip project is available, use a read-only copy
+locally. Do not commit client files. Label synthetic fixtures accurately.
+
+Trace one height edit and one wall-thickness edit from input through solving,
+2D section, 3D preview and save/reopen. Record what stays fixed for default
+and custom designs with proportion lock on and off where applicable. Check
+usable versus brim capacity, fill height, profile handles and Apply/Cancel.
+Use numerical tolerances with reasons. Record any lossy or suspicious cases
+separately rather than enshrining known geometry errors as desired behaviour.
+
+Rerun tests and build. Report changed files, results, untested manual checks,
+and the smallest proposed change for step 1. Stop before implementing step 1.
+```

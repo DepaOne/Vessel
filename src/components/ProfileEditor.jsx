@@ -1,12 +1,14 @@
-import React, { useState, useRef, useEffect, useCallback } from 'react';
+import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import { Bezier } from 'bezier-js';
 import './ProfileEditor.css';
+import { anchorsToPath, sampleEditorProfile } from '../utils/editableProfile';
 
-export default function ProfileEditor({ onApply, onCancel, initialPath = '' }) {
+export default function ProfileEditor({ onApply, onCancel, onChange, initialModel, preview }) {
     // Model: each anchor has optional incoming (c1) and outgoing (c2) handles.
     // Segment i -> i+1 uses C p[i].c2 (control1) and p[i+1].c1 (control2)
-    const [anchors, setAnchors] = useState([]);
+    const [anchors, setAnchors] = useState(() => initialModel?.anchors || []);
     const [selectedIdx, setSelectedIdx] = useState(null);
+    const [tool, setTool] = useState('select');
     const [drag, setDrag] = useState(null); // { type: 'anchor'|'c1'|'c2'|'placing', i, sx, sy }
     const svgRef = useRef(null);
 
@@ -23,34 +25,62 @@ export default function ProfileEditor({ onApply, onCancel, initialPath = '' }) {
         const prev = historyRef.current.pop();
         redoRef.current.push(JSON.parse(JSON.stringify(anchors)));
         setAnchors(prev);
+        setSelectedIdx(null);
     };
     const redo = () => {
         if (!redoRef.current.length) return;
         const next = redoRef.current.pop();
         historyRef.current.push(JSON.parse(JSON.stringify(anchors)));
         setAnchors(next);
+        setSelectedIdx(null);
     };
 
     // Mirror preview and lock-to-right
-    const [mirror, setMirror] = useState(true);
-    const [lockRight, setLockRight] = useState(true);
+    const [mirror, setMirror] = useState(initialModel?.mirror !== false);
+    const [lockRight, setLockRight] = useState(initialModel?.lockRight !== false);
 
     // Zoom/pan via viewBox
     const [viewBox, setViewBox] = useState({ x: 0, y: 0, w: 800, h: 600 });
     const panRef = useRef({ active: false, startX: 0, startY: 0, vbX: 0, vbY: 0 });
     const spaceDownRef = useRef(false);
 
-    useEffect(() => {
+    const fitDrawing = useCallback(() => {
         const svg = svgRef.current;
         if (!svg) return;
-        const w = svg.clientWidth || 800;
-        const h = svg.clientHeight || 600;
-        setViewBox({ x: 0, y: 0, w, h });
-    }, []);
+        const points = anchors.flatMap(a => [a, a.c1, a.c2].filter(Boolean));
+        const minX = Math.min(0, ...points.map(p => mirror ? -Math.abs(p.x) : p.x));
+        const maxX = Math.max(50, ...points.map(p => p.x));
+        const minY = Math.min(0, ...points.map(p => p.y));
+        const maxY = Math.max(100, ...points.map(p => p.y));
+        const aspect = (svg.clientWidth || 800) / (svg.clientHeight || 600);
+        const h = Math.max((maxY - minY) * 1.3, (maxX - minX) * 1.3 / aspect);
+        const w = h * aspect;
+        setViewBox({ x: (minX + maxX - w) / 2, y: (minY + maxY - h) / 2, w, h });
+    }, [anchors, mirror]);
+    const initialFit = useRef(fitDrawing);
+    useEffect(() => { initialFit.current(); }, []);
+
+    const model = useMemo(() => ({ anchors, mirror, lockRight }), [anchors, mirror, lockRight]);
+    const latestModel = useRef(model);
+    latestModel.current = model;
+    useEffect(() => {
+        let previous;
+        const publish = () => {
+            if (previous !== latestModel.current) {
+                previous = latestModel.current;
+                onChange?.(previous);
+            }
+        };
+        publish();
+        const timer = setInterval(publish, 120);
+        return () => clearInterval(timer);
+    }, [onChange]);
+    const validProfile = useMemo(() => sampleEditorProfile(anchors), [anchors]);
 
     // Keybindings: Space (pan), Delete, Undo/Redo
     useEffect(() => {
         const onKeyDown = (e) => {
+            if (e.target.closest?.('input, textarea, select, button, [contenteditable]')) return;
             if (e.code === 'Space') { spaceDownRef.current = true; e.preventDefault(); }
             if ((e.key === 'z' || e.key === 'Z') && (e.metaKey || e.ctrlKey)) {
                 e.preventDefault();
@@ -58,7 +88,6 @@ export default function ProfileEditor({ onApply, onCancel, initialPath = '' }) {
             }
             if ((e.key === 'Backspace' || e.key === 'Delete') && selectedIdx != null) {
                 e.preventDefault();
-                pushHistory(anchors);
                 deleteSelected();
             }
         };
@@ -69,29 +98,18 @@ export default function ProfileEditor({ onApply, onCancel, initialPath = '' }) {
             window.removeEventListener('keydown', onKeyDown);
             window.removeEventListener('keyup', onKeyUp);
         };
-    }, [anchors, selectedIdx]);
+    });
 
-    const dFromModel = useCallback(() => {
-        if (anchors.length === 0) return '';
-        let d = `M${anchors[0].x},${anchors[0].y}`;
-        for (let i = 0; i < anchors.length - 1; i++) {
-            const a = anchors[i], b = anchors[i + 1];
-            if (a.c2 && b.c1) {
-                d += ` C${a.c2.x},${a.c2.y},${b.c1.x},${b.c1.y},${b.x},${b.y}`;
-            } else {
-                d += ` L${b.x},${b.y}`;
-            }
-        }
-        return d;
-    }, [anchors]);
+    const dFromModel = () => anchorsToPath(anchors);
 
     // Add anchor or insert on segment (Alt), or start pan (Space/middle mouse)
     const onCanvasMouseDown = (e) => {
         const svg = svgRef.current;
         if (!svg) return;
 
+        svg.focus();
         // Start pan
-        if (e.button === 1 || spaceDownRef.current) {
+        if (e.button === 1 || spaceDownRef.current || tool === 'pan') {
             panRef.current = {
                 active: true,
                 startX: e.clientX,
@@ -109,30 +127,29 @@ export default function ProfileEditor({ onApply, onCancel, initialPath = '' }) {
         const loc = pt.matrixTransform(svg.getScreenCTM().inverse());
         const mx = loc.x, my = loc.y;
 
-        if (e.altKey && anchors.length >= 2) {
+        if ((e.altKey || tool === 'insert') && anchors.length >= 2) {
             const hit = findNearestSegment(mx, my, anchors);
-            if (hit && hit.dist < 10) {
+            if (hit && hit.dist < viewBox.w * 10 / (svg.clientWidth || 800)) {
                 pushHistory(anchors);
                 const next = splitSegmentAt(anchors, hit.i, hit.t);
                 setAnchors(next);
+                setSelectedIdx(hit.i + 1);
                 return;
             }
         }
 
+        if (tool !== 'draw') { setSelectedIdx(null); return; }
+
         // Click begins a new anchor. If user drags, we’ll create a curve (Illustrator-style).
-        setAnchors(prev => {
-            const nx = lockRight ? Math.max(0, mx) : mx;
-            const next = [...prev, { x: nx, y: my }];
-            pushHistory(prev);
-            const newIndex = next.length - 1;
-            setSelectedIdx(newIndex);
-            setDrag({ type: 'placing', i: newIndex, sx: mx, sy: my }); // click-drag to curve
-            return next;
-        });
+        const nx = lockRight ? Math.max(0, mx) : mx;
+        pushHistory(anchors);
+        setAnchors([...anchors, { x: nx, y: my }]);
+        setSelectedIdx(anchors.length);
+        setDrag({ type: 'placing', i: anchors.length, sx: mx, sy: my });
     };
 
     // Mouse wheel zoom
-    const onWheel = (e) => {
+    const onWheel = useCallback((e) => {
         e.preventDefault();
         const svg = svgRef.current;
         if (!svg) return;
@@ -147,7 +164,13 @@ export default function ProfileEditor({ onApply, onCancel, initialPath = '' }) {
             const ny = p.y - (p.y - v.y) * (nh / v.h);
             return { x: nx, y: ny, w: nw, h: nh };
         });
-    };
+    }, []);
+
+    useEffect(() => {
+        const svg = svgRef.current;
+        svg.addEventListener('wheel', onWheel, { passive: false });
+        return () => svg.removeEventListener('wheel', onWheel);
+    }, [onWheel]);
 
     // Pan and drag interactions
     useEffect(() => {
@@ -204,7 +227,10 @@ export default function ProfileEditor({ onApply, onCancel, initialPath = '' }) {
                 const n = { ...next[drag.i] };
                 if (drag.type === 'anchor') {
                     n.x = lockRight ? Math.max(0, loc.x) : loc.x;
+                    const dx = n.x - prev[drag.i].x, dy = loc.y - n.y;
                     n.y = loc.y;
+                    if (n.c1) n.c1 = { x: n.c1.x + dx, y: n.c1.y + dy };
+                    if (n.c2) n.c2 = { x: n.c2.x + dx, y: n.c2.y + dy };
                 } else if (drag.type === 'c1') {
                     n.c1 = { x: loc.x, y: loc.y };
                 } else if (drag.type === 'c2') {
@@ -257,7 +283,7 @@ export default function ProfileEditor({ onApply, onCancel, initialPath = '' }) {
 
         if (a.c2 && b.c1) {
             const curve = new Bezier(a.x, a.y, a.c2.x, a.c2.y, b.c1.x, b.c1.y, b.x, b.y);
-            const [left, right] = curve.split(t);
+            const { left, right } = curve.split(t);
             const mid = { x: left.points[3].x, y: left.points[3].y };
 
             const a2 = { ...a, c2: { x: left.points[1].x, y: left.points[1].y } };
@@ -296,6 +322,8 @@ export default function ProfileEditor({ onApply, onCancel, initialPath = '' }) {
         setAnchors(arr => {
             const copy = arr.slice();
             copy[i] = { ...curr, c1, c2 };
+            copy[i - 1] = { ...prev, c2: prev.c2 || { x: prev.x + (curr.x - prev.x) / 3, y: prev.y + (curr.y - prev.y) / 3 } };
+            copy[i + 1] = { ...next, c1: next.c1 || { x: curr.x + (next.x - curr.x) * 2 / 3, y: curr.y + (next.y - curr.y) * 2 / 3 } };
             return copy;
         });
     };
@@ -308,8 +336,8 @@ export default function ProfileEditor({ onApply, onCancel, initialPath = '' }) {
         const copy = anchors.map(a => ({ ...a }));
         if (prev) {
             const dx = curr.x - prev.x, dy = curr.y - prev.y;
-            copy[i - 1].c2 = { x: prev.x + dx * (2 / 3), y: prev.y + dy * (2 / 3) };
-            copy[i].c1 = { x: prev.x + dx * (1 / 3), y: prev.y + dy * (1 / 3) };
+            copy[i - 1].c2 = { x: prev.x + dx * (1 / 3), y: prev.y + dy * (1 / 3) };
+            copy[i].c1 = { x: prev.x + dx * (2 / 3), y: prev.y + dy * (2 / 3) };
         }
         if (next) {
             const dx = next.x - curr.x, dy = next.y - curr.y;
@@ -343,34 +371,57 @@ export default function ProfileEditor({ onApply, onCancel, initialPath = '' }) {
         setSelectedIdx(null);
     };
 
-    const onDone = () => onApply?.(dFromModel());
+    const onDone = () => { if (validProfile) onApply?.(dFromModel(), model); };
     const onClear = () => { pushHistory(anchors); setAnchors([]); setSelectedIdx(null); };
 
     return (
-        <div className="profile-editor">
-            {/* Top toolbar (restored) */}
-            <div className="toolbar">
-                <button onClick={onCancel}>Cancel</button>
-                <button onClick={onClear} disabled={!anchors.length}>Clear</button>
-                <button onClick={() => smoothSelected()} disabled={selectedIdx == null}>Smooth</button>
-                <button onClick={convertSelectedToCurve} disabled={selectedIdx == null}>Curve</button>
-                <button onClick={convertSelectedToLine} disabled={selectedIdx == null}>Line</button>
-                <button onClick={undo} disabled={!historyRef.current.length}>Undo</button>
-                <button onClick={redo} disabled={!redoRef.current.length}>Redo</button>
-                <label style={{ marginLeft: 8 }}>
-                    <input type="checkbox" checked={mirror} onChange={e => setMirror(e.target.checked)} /> Mirror
-                </label>
-                <label style={{ marginLeft: 8 }}>
-                    <input type="checkbox" checked={lockRight} onChange={e => setLockRight(e.target.checked)} /> Lock X greater than = 0
-                </label>
-                <button onClick={onDone} disabled={anchors.length < 2} style={{ marginLeft: 8 }}>Done</button>
+        <div className={`profile-editor${preview ? ' profile-editor-split' : ''}`}>
+            <div className="editor-chrome">
+            <div className="toolbar" aria-label="Drawing tools">
+                <div className="tool-group" role="group" aria-label="Tools">
+                    {['select', 'draw', 'insert', 'pan'].map(mode => (
+                        <button key={mode} aria-pressed={tool === mode} onClick={() => setTool(mode)}>
+                            {{ select: 'Select', draw: 'Draw', insert: 'Insert point', pan: 'Pan' }[mode]}
+                        </button>
+                    ))}
+                </div>
+                {selectedIdx != null && <div className="tool-group" role="group" aria-label="Selected point">
+                    <button onClick={() => smoothSelected()} disabled={selectedIdx == null || selectedIdx === 0 || selectedIdx === anchors.length - 1}>Smooth</button>
+                    <button onClick={convertSelectedToCurve} disabled={selectedIdx == null}>Curve</button>
+                    <button onClick={convertSelectedToLine} disabled={selectedIdx == null}>Line</button>
+                    <button onClick={deleteSelected} disabled={selectedIdx == null}>Delete</button>
+                </div>}
+                <div className="tool-group" role="group" aria-label="History and canvas">
+                    <button onClick={undo} disabled={!historyRef.current.length}>Undo</button>
+                    <button onClick={redo} disabled={!redoRef.current.length}>Redo</button>
+                    <button onClick={fitDrawing}>Fit</button>
+                    <button onClick={onClear} disabled={!anchors.length}>Clear</button>
+                </div>
             </div>
+            <details className="editor-settings">
+                <summary>Options</summary>
+                <div className="editor-options">
+                    <label><input type="checkbox" checked={mirror} onChange={e => setMirror(e.target.checked)} /> Mirror preview</label>
+                    <label><input type="checkbox" checked={lockRight} onChange={e => setLockRight(e.target.checked)} /> Keep right of axis</label>
+                </div>
+            </details>
+                <div className="editor-actions">
+                    <button onClick={onCancel}>Cancel</button>
+                    <button className="apply-profile" onClick={onDone} disabled={!validProfile}>Apply profile</button>
+                </div>
+            {!validProfile && <p className="editor-validation" role="status">Add a profile with both width and height to preview and apply.</p>}
 
+            </div>
+            <section className="drawing-pane" aria-label="Profile drawing">
+            <header className="drawing-heading">
+                <span className="editor-eyebrow">2D profile</span>
+            </header>
             <svg
                 ref={svgRef}
-                className="editor-canvas"
+                className={`editor-canvas tool-${tool}`}
+                aria-label="Editable vessel profile"
                 onMouseDown={onCanvasMouseDown}
-                onWheel={onWheel}
+                tabIndex={0}
                 viewBox={`${viewBox.x} ${viewBox.y} ${viewBox.w} ${viewBox.h}`}
                 preserveAspectRatio="xMinYMin meet"
             >
@@ -395,8 +446,8 @@ export default function ProfileEditor({ onApply, onCancel, initialPath = '' }) {
                                 className="handle"
                                 cx={p.c1.x}
                                 cy={p.c1.y}
-                                r="4"
-                                onMouseDown={(e) => { e.stopPropagation(); pushHistory(anchors); setDrag({ type: 'c1', i }); }}
+                                r={viewBox.w / 140}
+                                onMouseDown={(e) => { e.stopPropagation(); if (tool === 'pan' || spaceDownRef.current || e.button === 1) { onCanvasMouseDown(e); return; } if (e.button !== 0) return; svgRef.current.focus(); pushHistory(anchors); setDrag({ type: 'c1', i }); }}
                             />
                         )}
                         {p.c2 && (
@@ -404,8 +455,8 @@ export default function ProfileEditor({ onApply, onCancel, initialPath = '' }) {
                                 className="handle"
                                 cx={p.c2.x}
                                 cy={p.c2.y}
-                                r="4"
-                                onMouseDown={(e) => { e.stopPropagation(); pushHistory(anchors); setDrag({ type: 'c2', i }); }}
+                                r={viewBox.w / 140}
+                                onMouseDown={(e) => { e.stopPropagation(); if (tool === 'pan' || spaceDownRef.current || e.button === 1) { onCanvasMouseDown(e); return; } if (e.button !== 0) return; svgRef.current.focus(); pushHistory(anchors); setDrag({ type: 'c2', i }); }}
                             />
                         )}
 
@@ -413,12 +464,18 @@ export default function ProfileEditor({ onApply, onCancel, initialPath = '' }) {
                             className={`anchor${i === selectedIdx ? ' selected' : ''}`}
                             cx={p.x}
                             cy={p.y}
-                            r="5"
-                            onMouseDown={(e) => { e.stopPropagation(); pushHistory(anchors); setSelectedIdx(i); setDrag({ type: 'anchor', i }); }}
+                            r={viewBox.w / 110}
+                            onMouseDown={(e) => { e.stopPropagation(); if (tool === 'pan' || spaceDownRef.current || e.button === 1) { onCanvasMouseDown(e); return; } if (e.button !== 0) return; svgRef.current.focus(); pushHistory(anchors); setSelectedIdx(i); setDrag({ type: 'anchor', i }); }}
                         />
                     </g>
                 ))}
             </svg>
+            <p className="editor-hint">
+                {{ select: 'Drag points or handles to reshape.', draw: 'Click to add a point; drag to create a curve.', insert: 'Click near a segment to insert a point.', pan: 'Drag the canvas to move around.' }[tool]}
+                {' '}Scroll to zoom · Space + drag to pan
+            </p>
+            </section>
+            {preview}
         </div>
     );
 }

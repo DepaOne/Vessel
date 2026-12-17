@@ -1,1 +1,66 @@
- 
+.vessel-viewport { position: relative; width: 100%; height: 100%; }
+.vessel-canvas { width: 100%; height: 100%; }
+.vessel-canvas canvas { display: block; }
+.camera-controls {
+  position: absolute;
+  left: 50%;
+  bottom: 12px;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--panel-border);
+  background: var(--panel-bg);
+}
+.camera-controls button,
+.profile-editor .camera-controls button {
+  padding: 4px 9px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+.camera-controls button:hover { background: var(--input-bg); }
+.camera-controls button:focus-visible { outline: 2px solid var(--text); outline-offset: 1px; }
+
+.dimension-overlay {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  pointer-events: none;
+}
+.dimension-overlay path {
+  fill: none;
+  stroke: var(--panel-border);
+  stroke-width: .75;
+  vector-effect: non-scaling-stroke;
+}
+.dimension-overlay text {
+  fill: var(--text);
+  font-family: 'HKGrotesk', sans-serif;
+  font-size: 11px;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: .025em;
+  text-anchor: middle;
+  dominant-baseline: middle;
+  paint-order: stroke;
+  stroke: var(--app-bg);
+  stroke-width: 4px;
+  stroke-linejoin: round;
+}
+.camera-controls .dimension-toggle,
+.profile-editor .camera-controls .dimension-toggle {
+  border-left: 1px solid var(--panel-border);
+  margin-left: 3px;
+  padding-left: 10px;
+  white-space: nowrap;
+}
+.camera-controls .dimension-toggle[aria-pressed="true"] {
+  background: var(--input-bg);
+  color: var(--text);
+}

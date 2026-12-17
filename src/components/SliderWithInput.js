@@ -41,6 +41,7 @@ const SliderWithInput = ({ id, label, min, max, step = 1, value, onChange, disab
         />
         <input
           type="number"
+          aria-label={label}
           value={inputValue}
           onChange={handleInputChange}
           step={step}

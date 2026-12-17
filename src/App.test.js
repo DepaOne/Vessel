@@ -27,6 +27,11 @@ const getNumberInput = label => screen.getByText(label).parentElement.querySelec
 test('links imported profile dimensions while preserving proportions by default', () => {
   render(<App />);
 
+  fireEvent.click(screen.getByRole('radio', { name: '2D' }));
+  const dimensionsButton = screen.getByRole('button', { name: 'Show dimensions' });
+  fireEvent.click(dimensionsButton);
+  expect(screen.getByRole('button', { name: 'Hide dimensions' })).toHaveAttribute('aria-pressed', 'true');
+
   const fillLineToggle = screen.getByLabelText('Show fill line');
   expect(fillLineToggle).not.toBeChecked();
   fireEvent.click(fillLineToggle);
@@ -50,7 +55,7 @@ test('links imported profile dimensions while preserving proportions by default'
 test('applies the same dimension controls to a profile drawn in the editor', () => {
   render(<App />);
 
-  fireEvent.click(screen.getByRole('radio', { name: 'Draw' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Edit profile' }));
   fireEvent.click(screen.getByText('Apply test profile'));
   fireEvent.change(getNumberInput('Overall height (mm)'), { target: { value: '200' } });
 

@@ -192,7 +192,6 @@ const SVGImporter = ({ onProfileImported }) => {
     const [svgContent, setSvgContent] = useState('');
     const [rawPoints, setRawPoints] = useState([]);
     const [normalizedPoints, setNormalizedPoints] = useState([]);
-    const [debugLines, setDebugLines] = useState([]);
     const fileInputRef = useRef(null);
 
     const handleFileUpload = (event) => {
@@ -208,7 +207,7 @@ const SVGImporter = ({ onProfileImported }) => {
         }
     };
 
-    const dlog = (msg) => setDebugLines((prev) => [...prev.slice(-30), msg]);
+    const dlog = (msg) => console.debug(msg);
 
     const parseProfile = (svgText) => {
         try {
@@ -408,7 +407,7 @@ const SVGImporter = ({ onProfileImported }) => {
     };
 
     return (
-        <div className="svg-importer" style={{ marginBottom: '1rem' }}>
+        <div className="svg-importer">
             <input
                 type="file"
                 ref={fileInputRef}
@@ -418,24 +417,16 @@ const SVGImporter = ({ onProfileImported }) => {
             />
             <button
                 onClick={() => fileInputRef.current?.click()}
-                style={{
-                    padding: '8px 16px',
-                    backgroundColor: '#333',
-                    color: 'white',
-                    border: 'none',
-                    borderRadius: '4px',
-                    cursor: 'pointer'
-                }}
             >
                 Import SVG Profile
             </button>
             {svgContent && (
-                <div style={{ marginTop: '8px', fontSize: '12px', color: '#333' }}>
+                <div className="control-note" role="status">
                     SVG imported successfully
                 </div>
             )}
             {rawPoints.length > 0 && (
-                <div style={{ marginTop: '10px', fontSize: '12px', fontFamily: 'monospace' }}>
+                <div className="import-point-data">
                     <details>
                         <summary>Show Point Data</summary>
                         <div>
@@ -445,16 +436,6 @@ const SVGImporter = ({ onProfileImported }) => {
                             <pre>{JSON.stringify(normalizedPoints, null, 2)}</pre>
                         </div>
                     </details>
-                </div>
-            )}
-            {debugLines.length > 0 && (
-                <div style={{
-                    position: 'fixed', left: 8, bottom: 8, maxWidth: 320,
-                    background: 'rgba(0,0,0,0.7)', color: '#fff', fontSize: 11,
-                    padding: 8, borderRadius: 4, zIndex: 9999, lineHeight: 1.3
-                }}>
-                    <div><strong>SVG DEBUG {SAFE_MODE ? '(SAFE)' : ''}</strong></div>
-                    {debugLines.slice(-8).map((l, idx) => <div key={idx}>{l}</div>)}
                 </div>
             )}
         </div>

@@ -1,0 +1,37 @@
+import React from 'react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import App from './App';
+
+jest.mock('./components/Cylinder', () => function Preview({ customProfile }) {
+  return <output data-testid="rendered-profile">{JSON.stringify(customProfile)}</output>;
+});
+jest.mock('./components/ContainerSVG', () => () => null);
+
+beforeEach(() => jest.useFakeTimers());
+afterEach(() => jest.useRealTimers());
+
+test('live draft is isolated, cancel restores the vessel, and applied curves can be reopened', () => {
+  const { container } = render(<App />);
+  const original = screen.getByTestId('rendered-profile').textContent;
+  fireEvent.click(screen.getByRole('button', { name: 'Edit profile' }));
+  expect(screen.getByLabelText('Live vessel preview')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Clear' }));
+  act(() => jest.advanceTimersByTime(120));
+  expect(screen.queryByTestId('rendered-profile')).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+  expect(screen.getByTestId('rendered-profile').textContent).toBe(original);
+
+  fireEvent.click(screen.getByRole('button', { name: 'Edit profile' }));
+  fireEvent.mouseDown(container.querySelectorAll('.anchor')[1], { button: 0 });
+  fireEvent.mouseUp(window);
+  fireEvent.click(screen.getByRole('button', { name: 'Curve', exact: true }));
+  expect(container.querySelectorAll('.handle')).toHaveLength(4);
+  fireEvent.click(screen.getByRole('button', { name: 'Apply profile' }));
+  const applied = screen.getByTestId('rendered-profile').textContent;
+  expect(applied).not.toBe(original);
+  fireEvent.click(screen.getByRole('button', { name: 'Edit profile' }));
+  expect(container.querySelectorAll('.handle')).toHaveLength(4);
+  fireEvent.click(screen.getByRole('button', { name: 'Clear' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+  expect(screen.getByTestId('rendered-profile').textContent).toBe(applied);
+});

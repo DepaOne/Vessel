@@ -7,6 +7,10 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass';
 import { createDefaultCupProfile } from '../utils/defaultCupProfile';
 import { createCustomCupLatheProfile } from '../utils/customProfileCapacity';
+import { configureVesselCamera, setVesselCameraView } from '../utils/cameraView';
+import './Cylinder.css';
+import DimensionOverlay from './DimensionOverlay';
+import { getDimensionLayout } from '../utils/dimensionLayout';
 
 const Cylinder = ({
   diameter,
@@ -16,9 +20,11 @@ const Cylinder = ({
   strokeColor,
   renderMode = 'wireframe',
   showFillLine = false,
+  showDimensions = false,
+  onDimensionsChange,
   fillLine = null,
   roughness,
-  zoom,
+  zoom = 1,
   customProfile = null,
   opacity = 0.8,
   metalness = 0.1,
@@ -26,8 +32,13 @@ const Cylinder = ({
   flatShading = false
 }) => {
   const mountRef = useRef(null);
+  const dimensionOverlayRef = useRef(null);
+  const dimensionsVisibleRef = useRef(showDimensions);
+  dimensionsVisibleRef.current = showDimensions;
+  const rendererRef = useRef(null);
   const rafRef = useRef(0); // track animation frame
   const cameraViewRef = useRef(null);
+  const viewControlRef = useRef(null);
 
   useEffect(() => {
     const mount = mountRef.current;
@@ -39,18 +50,19 @@ const Cylinder = ({
 
     // Scene, Camera, Renderer
     const scene = new THREE.Scene();
-    const camera = new THREE.PerspectiveCamera(50, mount.clientWidth / mount.clientHeight, 0.1, 1000);
-    const renderer = new THREE.WebGLRenderer({
+    const camera = new THREE.PerspectiveCamera(50, Math.max(1, mount.clientWidth) / Math.max(1, mount.clientHeight), 0.1, 1000);
+    const renderer = rendererRef.current || new THREE.WebGLRenderer({
       antialias: true,
       alpha: true,
       powerPreference: "high-performance"
     });
+    rendererRef.current = renderer;
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.setSize(mount.clientWidth, mount.clientHeight);
     mount.appendChild(renderer.domElement);
 
     // Add this line to update camera aspect ratio:
-    camera.aspect = mount.clientWidth / mount.clientHeight;
+    camera.aspect = Math.max(1, mount.clientWidth) / Math.max(1, mount.clientHeight);
     camera.updateProjectionMatrix();
 
     // Orbit Controls
@@ -58,22 +70,15 @@ const Cylinder = ({
     controls.enableDamping = true;
     controls.dampingFactor = 0.25;
 
-    // Camera Position - use zoom for distance in 3D
-    const savedView = cameraViewRef.current;
-    if (savedView) {
-      const target = new THREE.Vector3(...savedView.target);
-      const position = new THREE.Vector3(...savedView.position);
-      const zoomScale = savedView.zoom / zoom;
-      position.sub(target).multiplyScalar(zoomScale).add(target);
-      camera.position.copy(position);
-      controls.target.copy(target);
-      camera.lookAt(target);
-    } else {
-      const baseDistance = Math.max(diameter, height) * 4;
-      const zoomDistance = baseDistance / zoom;
-      camera.position.set(0, height / 2, zoomDistance);
-      camera.lookAt(0, height / 2, 0);
-    }
+    // Keep all orbit gestures anchored to the centred vessel.
+    controls.enablePan = false;
+    controls.minPolarAngle = 0.001;
+    controls.maxPolarAngle = Math.PI / 2;
+    controls.touches.TWO = THREE.TOUCH.DOLLY_ROTATE;
+    let framing = configureVesselCamera(camera, controls, {
+      height, diameter, zoom, savedView: cameraViewRef.current
+    });
+    viewControlRef.current = view => setVesselCameraView(camera, controls, framing, view);
 
     // Lighting
     const ambientLight = new THREE.AmbientLight(0xffffff, 0.5);
@@ -203,6 +208,10 @@ const Cylinder = ({
       geometry.computeVertexNormals();
     }
 
+    geometry.computeBoundingBox();
+    const widestPoint = points.reduce((widest, point) => point.x > widest.x ? point : widest, points[0]);
+    const widestY = widestPoint.y - height / 2;
+
     if (renderMode === 'surface') {
       const material = new THREE.MeshStandardMaterial({
         color: strokeColor || 0x888888,
@@ -260,10 +269,32 @@ const Cylinder = ({
       scene.add(wireframe);
     }
 
+    const resize = () => {
+      const width = mount.clientWidth, viewportHeight = mount.clientHeight;
+      if (!width || !viewportHeight) return;
+      const savedView = {
+        offset: camera.position.clone().sub(controls.target).toArray(),
+        fitDistance: framing.distance,
+        zoom
+      };
+      camera.aspect = width / viewportHeight;
+      framing = configureVesselCamera(camera, controls, { height, diameter, zoom, savedView });
+      renderer.setSize(width, viewportHeight);
+      outlineComposer?.setSize(width, viewportHeight);
+    };
+    const observer = new ResizeObserver(resize);
+    observer.observe(mount);
+
     // Animation Loop
     const animate = () => {
       rafRef.current = requestAnimationFrame(animate); // store id
       controls.update();
+      if (dimensionsVisibleRef.current) {
+        camera.updateMatrixWorld();
+        dimensionOverlayRef.current?.update(getDimensionLayout(
+          camera, geometry.boundingBox, height, diameter, widestY, mount.clientWidth, mount.clientHeight
+        ));
+      }
       if (outlineComposer) outlineComposer.render();
       else renderer.render(scene, camera);
     };
@@ -272,17 +303,22 @@ const Cylinder = ({
     // Cleanup
     return () => {
       cameraViewRef.current = {
-        position: camera.position.toArray(),
-        target: controls.target.toArray(),
+        offset: camera.position.clone().sub(controls.target).toArray(),
+        fitDistance: framing.distance,
         zoom
       };
       cancelAnimationFrame(rafRef.current); // stop loop
       rafRef.current = 0;
       outlinePass?.dispose?.();
       outlineComposer?.dispose();
-      renderer.dispose();
-      renderer.forceContextLoss();
-      mount.removeChild(renderer.domElement);
+      observer.disconnect();
+      controls.dispose();
+      viewControlRef.current = null;
+      scene.traverse(object => {
+        object.geometry?.dispose();
+        const materials = Array.isArray(object.material) ? object.material : [object.material];
+        materials.forEach(material => material?.dispose());
+      });
     };
 
     function createDefaultProfile() {
@@ -292,7 +328,28 @@ const Cylinder = ({
 
   }, [diameter, height, thickness, rimRadius, strokeColor, renderMode, roughness, zoom, customProfile, opacity, metalness, materialRoughness, flatShading, showFillLine, fillLine?.y, fillLine?.radius]);
 
-  return <div ref={mountRef} style={{ width: '100%', height: '100%' }} />;
+  useEffect(() => () => {
+    const renderer = rendererRef.current;
+    renderer?.dispose();
+    renderer?.forceContextLoss();
+    renderer?.domElement.remove();
+    rendererRef.current = null;
+  }, []);
+
+  return (
+    <div className="vessel-viewport">
+      <div ref={mountRef} className="vessel-canvas" />
+      <DimensionOverlay ref={dimensionOverlayRef} height={height} diameter={diameter} visible={showDimensions} />
+      <div className="camera-controls" role="group" aria-label="Camera view">
+        <button onClick={() => viewControlRef.current?.('default')} title="Return to the default viewpoint">Default</button>
+        <button onClick={() => viewControlRef.current?.('top')} title="Look down into the vessel">Top</button>
+        <button onClick={() => viewControlRef.current?.('fit')} title="Fit the whole vessel while keeping the viewing angle">Fit</button>
+        <button className="dimension-toggle" aria-pressed={showDimensions} onClick={() => onDimensionsChange?.(!showDimensions)}>
+          {showDimensions ? 'Hide dimensions' : 'Show dimensions'}
+        </button>
+      </div>
+    </div>
+  );
 };
 
 export default Cylinder;

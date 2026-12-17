@@ -1,0 +1,126 @@
+import defaultProject from '../testFixtures/step0/default.json';
+import editableProject from '../testFixtures/step0/editable.json';
+import legacyProject from '../testFixtures/step0/legacy.json';
+import { readProject, updateDocument, documentToState, validateDocument } from './wareDocument';
+import { deserializeProject } from './saveLoad';
+import { sampleEditorProfile } from './editableProfile';
+const copy = x => JSON.parse(JSON.stringify(x));
+const design = doc => doc.designs[doc.placements[0].designId];
+
+test.each([defaultProject, editableProject, legacyProject])('$name migrates without changing dimensions, outline or handles', project => {
+  const expected = deserializeProject(project), loaded = readProject(project);
+  expect(loaded.requiresSaveAs).toBe(true);
+  expect(loaded.document.type).toBe('ware-project');
+  expect(loaded.customProfile).toEqual(expected.customProfile);
+  for (const key of ['height','diameter','thickness','rimRadius','volume','fillLevel']) expect(loaded[key]).toBe(expected[key]);
+  if(expected.editableProfile) expected.editableProfile.anchors.forEach((a,i) => expect(loaded.editableProfile.anchors[i]).toEqual(expect.objectContaining(a)));
+  const reopened = readProject(copy(loaded.document));
+  expect(reopened.requiresSaveAs).toBe(false);
+  expect(reopened.document).toEqual(loaded.document);
+  expect(updateDocument(reopened.document,reopened)).toEqual(reopened.document);
+  expect(() => deserializeProject(loaded.document)).toThrow();
+});
+
+test.each([1,2,3,4,5,6])('known legacy version %s uses documented missing-field defaults', version => {
+  const loaded=readProject({type:'vessel-project',version});
+  expect(loaded.height).toBe(100); expect(loaded.diameter).toBe(110);
+  expect(loaded.volume).toBe(900); expect(loaded.fillLevel).toBe(90);
+  expect(loaded.document.placements).toHaveLength(1);
+});
+
+test('mismatching sources are retained and displayed exactly through edits and repeated saves', () => {
+  const project=copy(editableProject); project.profile.data[5].x += 10;
+  const loaded=readProject(project), source=design(loaded.document).profile;
+  expect(source.conflict).toBe(true);
+  expect(source.legacySamples).toEqual(project.profile.data);
+  expect(loaded.customProfile).toEqual(project.profile.data);
+  const updated=updateDocument(loaded.document,{...loaded,height:120,thickness:3});
+  expect(design(updated).profile).toEqual(source);
+  expect(documentToState(updated).customProfile).toEqual(project.profile.data);
+  expect(design(readProject(editableProject).document).profile.conflict).toBe(false);
+});
+
+test('fresh Bezier source persists curves, not derived samples, with stable IDs', () => {
+  const state=readProject(editableProject);
+  state.customProfile=sampleEditorProfile(state.editableProfile.anchors);
+  const doc=updateDocument(null,state), source=design(doc).profile;
+  expect(source.kind).toBe('bezier');
+  expect(source.legacySamples).toBeUndefined();
+  expect(source.points).toBeUndefined();
+  expect(documentToState(doc).customProfile).toEqual(state.customProfile);
+  const updated=updateDocument(doc,{...documentToState(doc),height:130});
+  expect(design(updated).profile).toEqual(source);
+});
+
+test('multiple designs and placements survive editing the active design', () => {
+  const doc=readProject(defaultProject).document;
+  doc.designs.second={...copy(design(doc)),id:'second'};
+  doc.placements.push({id:'second-placement',designId:'second',x:200,y:0});
+  const before=copy(doc), changed=updateDocument(doc,{...documentToState(doc),height:123});
+  expect(changed.designs.second).toEqual(before.designs.second);
+  expect(changed.placements).toEqual(before.placements);
+  expect(doc).toEqual(before);
+  expect(readProject(copy(changed)).document).toEqual(changed);
+});
+
+test.each([
+  ['future version', d => { d.version=2; }],
+  ['unknown field', d => { d.mesh={}; }],
+  ['units', d => { d.units.length='in'; }],
+  ['negative height', d => { design(d).dimensions.height=-1; }],
+  ['numeric string', d => { design(d).dimensions.height='100'; }],
+  ['nonfinite value', d => { design(d).dimensions.height=Infinity; }],
+  ['missing target', d => { delete design(d).dimensions.volume; }],
+  ['bad fill', d => { design(d).dimensions.fillLevel=0; }],
+  ['unknown design', d => { d.placements[0].designId='missing'; }],
+  ['duplicate placement', d => { d.placements.push(copy(d.placements[0])); }],
+  ['bad selection', d => { d.workspace.activePlacementId='missing'; }],
+  ['invalid handle', d => { design(d).profile.editor.anchors[1].c2.x=null; }],
+  ['duplicate anchors', d => { const a=design(d).profile.editor.anchors; a[1].id=a[0].id; }],
+  ['invalid segment', d => { design(d).profile.editor.segments[0].type='arc'; }],
+  ['invalid samples', d => { design(d).profile.legacySamples[0].x=null; }],
+  ['missing conflict flag', d => { delete design(d).profile.conflict; }]
+])('rejects %s without mutating input', (label, mutate) => {
+  const doc=copy(readProject(editableProject).document); mutate(doc);
+  const snapshot=JSON.stringify(doc);
+  expect(() => validateDocument(doc)).toThrow();
+  expect(() => readProject(doc)).toThrow();
+  expect(JSON.stringify(doc)).toBe(snapshot);
+});
+
+test.each([
+  {type:'vessel-project',version:7}, {type:'vessel-project',version:0},
+  {type:'vessel-project',version:1.5}, {type:'vessel-project',version:'6'},
+  {...defaultProject,dimensions:{height:null}},
+  {...defaultProject,profile:{data:[{x:0,y:0}]}},
+  {...editableProject,profile:{...editableProject.profile,editor:{anchors:[{x:0,y:0},{x:1,y:1,c1:{x:'bad',y:2}}]}}}
+])('rejects malformed/unsupported legacy input %#', project => {
+  expect(() => readProject(project)).toThrow();
+});
+
+test('surviving anchors keep identity through editor fitting and insertion', () => {
+  const {createEditorModel}=require('./editableProfile');
+  const {identifyEditor}=require('./wareDocument');
+  const loaded=readProject(editableProject);
+  const model=createEditorModel(loaded.customProfile,loaded.editableProfile,150,100);
+  expect(model.anchors.map(a=>a.id)).toEqual(loaded.editableProfile.anchors.map(a=>a.id));
+  const oldIds=model.anchors.map(a=>a.id);
+  model.anchors.splice(1,0,{x:10,y:150});
+  const edited=identifyEditor(model,loaded.editableProfile);
+  expect(edited.anchors.filter(a=>oldIds.includes(a.id)).map(a=>a.id)).toEqual(oldIds);
+  expect(oldIds).not.toContain(edited.anchors[1].id);
+  expect(edited.segments[2].id).toBe(loaded.editableProfile.segments[1].id);
+});
+
+test.each([
+  {view:{zoom:'wrong'}}, {view:{showFillLine:'yes'}},
+  {material:{roughness:'wrong'}}, {theme:{strokeColor:null}}
+])('legacy defaults do not hide supplied malformed values %#', fields => {
+  expect(()=>readProject({...defaultProject,...fields})).toThrow();
+});
+
+test('a Ware file cannot conceal disagreeing source representations', () => {
+  const doc=readProject(editableProject).document;
+  design(doc).profile.legacySamples[5].x += 10;
+  expect(()=>readProject(doc)).toThrow('conflict diagnostic');
+});

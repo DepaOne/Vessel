@@ -1,0 +1,26 @@
+{
+  "type": "vessel-project",
+  "version": 6,
+  "name": "Synthetic default baseline",
+  "profile": {
+    "data": null,
+    "editor": null,
+    "mirror": true,
+    "lockRight": true,
+    "preserveProfileProportions": true
+  },
+  "dimensions": {
+    "height": 100,
+    "diameter": 80,
+    "thickness": 2,
+    "rimRadius": 0,
+    "fillLevel": 90,
+    "volume": 400.1157536353189,
+    "volumeMode": "usable"
+  },
+  "view": {
+    "activeView": "3D",
+    "showFillLine": true,
+    "renderMode": "technical"
+  }
+}

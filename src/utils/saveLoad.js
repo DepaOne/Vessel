@@ -1,9 +1,12 @@
-export const FILE_VERSION = 5;
+import { validateEditorModel } from './editableProfile';
+
+export const FILE_VERSION = 6;
 export const FILE_TYPE = 'vessel-project';
 
 export function serializeProject(state) {
   const {
     // profile
+    editableProfile = null,
     customProfile, // e.g. { type:'svg-path', d: 'M...' }
     mirror = true,
     lockRight = true,
@@ -13,7 +16,7 @@ export function serializeProject(state) {
     volume, height, diameter, thickness, fillLevel = 90, rimRadius = 0,
 
     // view
-    activeView, zoom, renderMode, showFillLine, viewport,
+    activeView, zoom, renderMode, showFillLine, showDimensions = false, viewport,
 
     // material
     opacity, metalness, materialRoughness, flatShading,
@@ -28,11 +31,12 @@ export function serializeProject(state) {
     savedAt: new Date().toISOString(),
     profile: {
       representation: customProfile?.type || 'svg-path',
+      editor: validateEditorModel(editableProfile),
       data: customProfile || null, // keep object so we can extend later
       mirror, lockRight, preserveProfileProportions,
     },
     dimensions: { volume, height, diameter, thickness, fillLevel, rimRadius, volumeMode: 'usable' },
-    view: { activeView, zoom, renderMode, showFillLine, viewport },
+    view: { activeView, zoom, renderMode, showFillLine, showDimensions, viewport },
     material: {
       opacity,
       metalness,
@@ -59,8 +63,10 @@ export function deserializeProject(json) {
   const storedVolume = numOr(dims.volume, 1000);
 
   return {
+    projectName: typeof json.name === 'string' ? json.name : '',
     // profile
     customProfile: prof.data || null,
+    editableProfile: validateEditorModel(prof.editor),
     mirror: !!prof.mirror,
     lockRight: prof.lockRight !== false,
     preserveProfileProportions: prof.preserveProfileProportions !== false,
@@ -74,12 +80,13 @@ export function deserializeProject(json) {
     rimRadius: Math.min(10, Math.max(0, numOr(dims.rimRadius, 0))),
 
     // view
-    activeView: view.activeView || '3D',
+    activeView: view.activeView === '2D' ? '2D' : '3D',
     zoom: numOr(view.zoom, 1),
     renderMode: ['surface', 'wireframe', 'technical'].includes(view.renderMode)
       ? view.renderMode
       : view.showMesh ? 'surface' : 'wireframe',
     showFillLine: !!view.showFillLine,
+    showDimensions: !!view.showDimensions,
     viewport: view.viewport || null,
 
     // material
