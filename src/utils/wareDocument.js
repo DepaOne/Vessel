@@ -1,6 +1,7 @@
 /* global globalThis */
 import { deserializeProject, serializeProject } from './saveLoad';
 import { sampleEditorProfile, validateEditorModel } from './editableProfile';
+import { MAX_PROFILE_SOURCE_POINTS } from './profileLimits';
 import { scaleProfilePoints } from './profileDimensions';
 
 export const WARE_TYPE = 'ware-project';
@@ -12,7 +13,7 @@ const id = () => globalThis.crypto?.randomUUID?.() || `ware-${Date.now().toStrin
 const number = (value, min, max = Infinity) => typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max;
 const keys = (value, allowed) => { if (!object(value) || Object.keys(value).some(k => !allowed.includes(k))) fail('unknown field'); };
 const identifier = value => typeof value === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(value) && !['__proto__', 'constructor', 'prototype'].includes(value);
-const pointsValid = points => Array.isArray(points) && points.length >= 2 && points.length <= 10000 &&
+const pointsValid = points => Array.isArray(points) && points.length >= 2 && points.length <= MAX_PROFILE_SOURCE_POINTS &&
   points.every(p => object(p) && number(p.x, 0) && number(p.y, 0)) &&
   Math.max(...points.map(p => p.x)) > Math.min(...points.map(p => p.x)) &&
   Math.max(...points.map(p => p.y)) > Math.min(...points.map(p => p.y));
@@ -25,9 +26,10 @@ function validateParameters(p) {
 }
 export function identifyEditor(editor, previous = editor) {
   const anchors = editor.anchors.map(a => ({ ...clone(a), id: a.id || id() }));
+  const oldSegments = new Map((previous?.segments || []).map(segment => [`${segment.from}:${segment.to}`, segment]));
   const segments = anchors.slice(1).map((a, i) => {
     const from = anchors[i].id, to = a.id;
-    const old = previous?.segments?.find(segment => segment.from === from && segment.to === to);
+    const old = oldSegments.get(`${from}:${to}`);
     return { id: old?.id || id(), from, to, type: anchors[i].c2 && a.c1 ? 'cubic' : 'line' };
   });
   return { ...clone(editor), anchors, segments };
@@ -38,12 +40,16 @@ export function profilesAgree(samples, editor, height, diameter) {
   const reconstructed = sampleEditorProfile(editor.anchors);
   if (!reconstructed) return false;
   const a = scaleProfilePoints(samples, height, diameter), b = scaleProfilePoints(reconstructed, height, diameter);
+  if (a.length === b.length && a.every((p,i) => p.x === b[i].x && p.y === b[i].y)) return true;
   const distance = (p, q, r) => {
     const dx = r.x-q.x, dy = r.y-q.y;
     const t = Math.max(0, Math.min(1, ((p.x-q.x)*dx+(p.y-q.y)*dy)/(dx*dx+dy*dy || 1)));
     return Math.hypot(p.x-q.x-t*dx, p.y-q.y-t*dy);
   };
-  const within = (x,y) => x.every(p => y.slice(1).some((q,i) => distance(p,y[i],q) <= .01));
+  const within = (x,y) => x.every(p => {
+    for (let i = 1; i < y.length; i++) if (distance(p,y[i-1],y[i]) <= .01) return true;
+    return false;
+  });
   return within(a,b) && within(b,a);
 }
 function sourceFromState(state, legacy = false, previous) {
@@ -63,7 +69,7 @@ function validateSource(s) {
   if (s.kind === 'sampled' && !pointsValid(s.points)) fail('sampled profile');
   if (s.kind === 'sampled') s.points.forEach(p => keys(p,['x','y']));
   if (s.kind === 'bezier') {
-    if (!validateEditorModel(s.editor) || s.editor.anchors.length > 1000 || !sampleEditorProfile(s.editor.anchors)) fail('Bezier profile');
+    if (!validateEditorModel(s.editor) || !sampleEditorProfile(s.editor.anchors)) fail('Bezier profile');
     keys(s.editor, ['anchors','mirror','lockRight','segments']);
     if (typeof s.editor.mirror !== 'boolean' || typeof s.editor.lockRight !== 'boolean') fail('editor preferences');
     s.editor.anchors.forEach(a => { keys(a,['id','x','y','c1','c2']); for (const h of ['c1','c2']) if(a[h]) keys(a[h],['x','y']); });

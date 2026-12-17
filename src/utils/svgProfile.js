@@ -1,3 +1,4 @@
+import { MAX_CURVE_SAMPLES } from './profileLimits';
 export function tokenizePath(d) {
     // Robust tokenizer: commands + numbers (handles 135.5.49 => 135.5, 0.49)
     const tokens = [];
@@ -17,7 +18,7 @@ export function svgPathToPoints(d, timeBudgetMs = Infinity) {
     const add = (x, y) => { pts.push({ x, y }); cx = x; cy = y; };
     const t0 = (typeof performance !== 'undefined') ? performance.now() : 0;
 
-    const MIN_CURVE_SAMPLES = 10, MAX_CURVE_SAMPLES = 120;
+    const MIN_CURVE_SAMPLES = 10;
     const adaptiveQ = (x0, y0, x1, y1, x2, y2) => {
         const chord = Math.hypot(x2 - x0, y2 - y0);
         const ctrl = Math.hypot(x1 - x0, y1 - y0) + Math.hypot(x2 - x1, y2 - y1);
@@ -148,15 +149,15 @@ export function svgPathToPoints(d, timeBudgetMs = Infinity) {
 export function normalizeProfile(points, { resampleTarget } = {}) {
     if (!Array.isArray(points) || points.length < 2) return [];
     // X shift to axis
-    const minX = Math.min(...points.map(p => p.x));
+    const minX = points.reduce((min, p) => Math.min(min, p.x), Infinity);
     let pts = points.map(p => ({ x: p.x - minX, y: p.y }));
     // Flip up if needed
     if (pts[0].y > pts[pts.length - 1].y) {
-        const maxY = Math.max(...pts.map(p => p.y));
+        const maxY = pts.reduce((max, p) => Math.max(max, p.y), -Infinity);
         pts = pts.map(p => ({ x: p.x, y: maxY - p.y }));
     }
     // Y shift to bottom
-    const minY = Math.min(...pts.map(p => p.y));
+    const minY = pts.reduce((min, p) => Math.min(min, p.y), Infinity);
     pts = pts.map(p => ({ x: p.x, y: p.y - minY }));
     // Optional: resample by Y
     if (resampleTarget && resampleTarget >= 2) {

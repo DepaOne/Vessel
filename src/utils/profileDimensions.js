@@ -7,10 +7,10 @@ export function getProfileBounds(points) {
         return { minX: 0, minY: 0, width: 0, height: 0 };
     }
 
-    const minX = Math.min(...validPoints.map(point => point.x));
-    const minY = Math.min(...validPoints.map(point => point.y));
-    const maxX = Math.max(...validPoints.map(point => point.x));
-    const maxY = Math.max(...validPoints.map(point => point.y));
+    const minX = validPoints.reduce((value, point) => Math.min(value, point.x), Infinity);
+    const minY = validPoints.reduce((value, point) => Math.min(value, point.y), Infinity);
+    const maxX = validPoints.reduce((value, point) => Math.max(value, point.x), -Infinity);
+    const maxY = validPoints.reduce((value, point) => Math.max(value, point.y), -Infinity);
 
     return {
         minX,

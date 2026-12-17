@@ -1,3 +1,4 @@
+import { editorLimitError } from './profileLimits';
 import { svgPathToPoints, normalizeProfile } from './svgProfile';
 import { getProfileBounds } from './profileDimensions';
 
@@ -15,13 +16,13 @@ export function anchorsToPath(anchors) {
 
 export function validateEditorModel(model) {
   const validPoint = p => p && Number.isFinite(p.x) && Number.isFinite(p.y);
-  if (!model || !Array.isArray(model.anchors) || model.anchors.length < 2 ||
+  if (!model || !Array.isArray(model.anchors) || model.anchors.length < 2 || editorLimitError(model.anchors) ||
       !model.anchors.every(a => validPoint(a) && (!a.c1 || validPoint(a.c1)) && (!a.c2 || validPoint(a.c2)))) return null;
   return JSON.parse(JSON.stringify(model));
 }
 
 export function sampleEditorProfile(anchors) {
-  if (anchors.length < 2) return null;
+  if (editorLimitError(anchors) || anchors.length < 2) return null;
   const { points } = svgPathToPoints(anchorsToPath(anchors));
   const bounds = getProfileBounds(points);
   if (bounds.width < 0.001 || bounds.height < 0.001) return null;

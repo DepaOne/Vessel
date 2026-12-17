@@ -1,3 +1,4 @@
+import { editorLimitError } from '../utils/profileLimits';
 import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import { Bezier } from 'bezier-js';
 import './ProfileEditor.css';
@@ -409,7 +410,7 @@ export default function ProfileEditor({ onApply, onCancel, onChange, initialMode
                     <button onClick={onCancel}>Cancel</button>
                     <button className="apply-profile" onClick={onDone} disabled={!validProfile}>Apply profile</button>
                 </div>
-            {!validProfile && <p className="editor-validation" role="status">Add a profile with both width and height to preview and apply.</p>}
+            {!validProfile && <p className="editor-validation" role="status">{editorLimitError(anchors) || 'Add a profile with both width and height to preview and apply.'}</p>}
 
             </div>
             <section className="drawing-pane" aria-label="Profile drawing">

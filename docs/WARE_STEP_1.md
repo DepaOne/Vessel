@@ -96,8 +96,9 @@ New documents require explicit fields, finite positive dimensions/target, valid
 fill/rim/material ranges, valid profiles, unique identities within their scopes,
 valid segment endpoints/types, valid placements and a valid active selection.
 Unexpected fields are rejected rather than accidentally persisting renderer state.
-The schema currently limits sampled sources to 10,000 points and Bezier sources
-to 1,000 anchors. This is structural validation, not certification that a wall
+The schema now shares a 10,000-point/anchor source limit across sampled and
+Bezier profiles. A separate 120,000-unit worst-case sampling budget limits curve
+work before preview, Apply and persistence; see the validation fix below. This is structural validation, not certification that a wall
 offset is manufacturable or a requested capacity is achievable.
 
 ## Save protection and failure handling
@@ -172,3 +173,35 @@ transaction, Cancel commits none, and draft undo remains local. Keep viewport,
 selection and camera changes outside design history. Preserve the stable source
 IDs and migration data established here. Test inactive-design isolation before
 introducing any multi-object interface in Step 3.
+
+
+## Follow-up: dense profile validation fix
+
+The previous 10,000-sample / 1,000-anchor mismatch allowed a supported sampled
+source to become unsaveable after lossless conversion to editable anchors.
+Both representations now use the shared source limit in `profileLimits.js`.
+No source point or handle is simplified, resampled away or discarded to meet it.
+
+The editor and document validator share the same sampling-work check: one unit
+for the first point and each straight segment, and the sampler's existing
+120-point maximum per cubic segment, capped at 120,000 units. This preserves
+approximately the former worst-case curve workload while admitting 10,000 linear
+anchors. It is a conservative preflight budget, not a change to the sampling
+accuracy. Unsupported drafts disable Apply with an explanation and remain
+available for Undo or Cancel; committed geometry stays unchanged.
+
+Bounds and normalisation use reductions instead of large argument spreads.
+Segment identity matching uses a map rather than a quadratic search. Outline
+comparison avoids repeated array copying and has an exact-match fast path;
+its tolerance and geometric interpretation are unchanged.
+
+Regression coverage includes 999 / 1,000 / 1,001 / 9,999 / 10,000 points,
+rejection at 10,001, the exact sampling-work boundary and curve-budget overflow.
+Real editor workflows at 1,001 and 10,000 points cover open, curve editing, Apply,
+save, reopen and retained anchor/handle data. Sources remain intact, with only
+normal floating-point tolerance for the existing editor coordinate transform.
+
+Verification: **19 suites / 121 tests passed**, including the opt-in local
+reference; production build passed with existing warnings (207.18 kB main JS
+gzip). WebGL remains mocked in UI tests; native GPU behaviour was not exercised.
+Step 2 has not begun.
