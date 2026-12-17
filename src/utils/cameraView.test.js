@@ -40,6 +40,95 @@ test('narrow panes fit the vessel width and resizing preserves the orbit and rel
   expect(controls.target.toArray()).toEqual([0, 0, 0]);
 });
 
+test('dimensional growth preserves visual scale inside the fit threshold', () => {
+  const { camera, controls } = setup(2);
+  const oldFraming = configureVesselCamera(camera, controls, { height: 100, diameter: 100 });
+  camera.position.copy(new THREE.Vector3(0, 0, oldFraming.distance).multiplyScalar(0.8));
+  const savedView = {
+    offset: camera.position.toArray(),
+    fitDistance: oldFraming.distance,
+    zoom: 1,
+    dimensions: { height: 100, diameter: 100 }
+  };
+  const savedLength = camera.position.length();
+
+  configureVesselCamera(camera, controls, {
+    height: 110,
+    diameter: 110,
+    zoom: 1,
+    savedView,
+    preserveVisualScale: true
+  });
+
+  expect(camera.position.length()).toBeCloseTo(savedLength, 5);
+});
+
+test('dimensional growth reframes after crossing the fit threshold', () => {
+  const { camera, controls } = setup(2);
+  const oldFraming = configureVesselCamera(camera, controls, { height: 100, diameter: 100 });
+  camera.position.copy(new THREE.Vector3(0, 0, oldFraming.distance * 0.8));
+  const savedView = {
+    offset: camera.position.toArray(),
+    fitDistance: oldFraming.distance,
+    zoom: 1,
+    dimensions: { height: 100, diameter: 100 }
+  };
+
+  configureVesselCamera(camera, controls, {
+    height: 1000,
+    diameter: 1000,
+    zoom: 1,
+    savedView,
+    preserveVisualScale: true
+  });
+
+  expect(camera.position.length()).toBeGreaterThan(savedView.offset.length);
+});
+
+test('manual zoom still changes camera distance when dimensions are unchanged', () => {
+  const { camera, controls } = setup(2);
+  const framing = configureVesselCamera(camera, controls, { height: 100, diameter: 100 });
+  const savedView = {
+    offset: camera.position.toArray(),
+    fitDistance: framing.distance,
+    zoom: 1,
+    dimensions: { height: 100, diameter: 100 }
+  };
+
+  configureVesselCamera(camera, controls, {
+    height: 100,
+    diameter: 100,
+    zoom: 2,
+    savedView,
+    preserveVisualScale: true
+  });
+
+  expect(camera.position.length()).toBeCloseTo(framing.distance / 2, 5);
+});
+
+test('shrinking dimensions preserves the current camera scale', () => {
+  const { camera, controls } = setup(2);
+  const oldFraming = configureVesselCamera(camera, controls, { height: 100, diameter: 100 });
+  camera.position.copy(new THREE.Vector3(1, 0.4, 1).normalize().multiplyScalar(oldFraming.distance * 0.8));
+  const savedView = {
+    offset: camera.position.toArray(),
+    fitDistance: oldFraming.distance,
+    zoom: 1,
+    dimensions: { height: 100, diameter: 100 }
+  };
+  const oldOffset = savedView.offset.slice();
+
+  configureVesselCamera(camera, controls, {
+    height: 50,
+    diameter: 50,
+    zoom: 1,
+    savedView,
+    preserveVisualScale: true
+  });
+
+  expect(camera.position.toArray()).toEqual(oldOffset);
+});
+
 test('presets and Fit recover a displaced target while preserving upright orientation', () => {
   const { camera, controls } = setup();
   const framing = configureVesselCamera(camera, controls, { height: 100, diameter: 100 });

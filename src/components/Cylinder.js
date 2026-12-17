@@ -76,7 +76,8 @@ const Cylinder = ({
     controls.maxPolarAngle = Math.PI / 2;
     controls.touches.TWO = THREE.TOUCH.DOLLY_ROTATE;
     let framing = configureVesselCamera(camera, controls, {
-      height, diameter, zoom, savedView: cameraViewRef.current
+      height, diameter, zoom, savedView: cameraViewRef.current,
+      preserveVisualScale: true
     });
     viewControlRef.current = view => setVesselCameraView(camera, controls, framing, view);
 
@@ -305,7 +306,8 @@ const Cylinder = ({
       cameraViewRef.current = {
         offset: camera.position.clone().sub(controls.target).toArray(),
         fitDistance: framing.distance,
-        zoom
+        zoom,
+        dimensions: { height, diameter }
       };
       cancelAnimationFrame(rafRef.current); // stop loop
       rafRef.current = 0;

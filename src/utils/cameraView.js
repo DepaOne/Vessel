@@ -6,22 +6,46 @@ const naturalViewDirection = () => new THREE.Vector3(0, Math.sin(defaultElevatio
 
 // The lathed vessel is translated so its centre is the world origin.
 // Fit its bounding sphere using the narrower field of view, including split panes.
-export function getCameraFraming(height, diameter, aspect, fov = 50) {
+export function getMinimumFitDistance(height, diameter, aspect, fov = 50) {
   const radius = Math.max(0.1, Math.hypot(height / 2, diameter / 2));
   const verticalHalfAngle = THREE.MathUtils.degToRad(fov / 2);
   const horizontalHalfAngle = Math.atan(Math.tan(verticalHalfAngle) * Math.max(0.01, aspect));
-  const minimumFitDistance = radius / Math.sin(Math.min(verticalHalfAngle, horizontalHalfAngle)) * 1.15;
+  return radius / Math.sin(Math.min(verticalHalfAngle, horizontalHalfAngle)) * 1.15;
+}
+
+export function getCameraFraming(height, diameter, aspect, fov = 50) {
+  const radius = Math.max(0.1, Math.hypot(height / 2, diameter / 2));
+  const minimumFitDistance = getMinimumFitDistance(height, diameter, aspect, fov);
   // Retain Vessel's original stand-off distance, widening it only for narrow panes.
   const distance = Math.max(Math.max(height, diameter) * 4, minimumFitDistance);
   return { radius, distance };
 }
 
-export function configureVesselCamera(camera, controls, { height, diameter, zoom = 1, savedView = null }) {
+export function configureVesselCamera(camera, controls, { height, diameter, zoom = 1, savedView = null, preserveVisualScale = false }) {
   const framing = getCameraFraming(height, diameter, camera.aspect, camera.fov);
   const safeZoom = Math.max(0.1, zoom);
-  const offset = savedView
-    ? new THREE.Vector3(...savedView.offset).multiplyScalar(framing.distance / savedView.fitDistance * savedView.zoom / safeZoom)
-    : naturalViewDirection().multiplyScalar(framing.distance / safeZoom);
+  let offset;
+
+  if (savedView && preserveVisualScale && savedView.dimensions && savedView.zoom === zoom) {
+    const oldHeight = savedView.dimensions.height;
+    const oldDiameter = savedView.dimensions.diameter;
+    const oldRadius = Math.max(0.1, Math.hypot(oldHeight / 2, oldDiameter / 2));
+    const newRadius = framing.radius;
+    const savedOffset = new THREE.Vector3(...savedView.offset);
+
+    if (newRadius > oldRadius) {
+      const minimumFitDistance = getMinimumFitDistance(height, diameter, camera.aspect, camera.fov) / safeZoom;
+      offset = savedOffset.length() >= minimumFitDistance
+        ? savedOffset
+        : savedOffset.normalize().multiplyScalar(minimumFitDistance);
+    } else {
+      offset = savedOffset;
+    }
+  } else {
+    offset = savedView
+      ? new THREE.Vector3(...savedView.offset).multiplyScalar(framing.distance / savedView.fitDistance * savedView.zoom / safeZoom)
+      : naturalViewDirection().multiplyScalar(framing.distance / safeZoom);
+  }
   if (offset.lengthSq() === 0) offset.set(0, 0, framing.distance);
   controls.target.set(0, 0, 0);
   camera.up.set(0, 1, 0);
