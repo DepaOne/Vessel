@@ -6,7 +6,7 @@ import { getDiameterForProfileHeight } from '../utils/profileDimensions';
 import { getCustomProfileCapacityMl, getCustomProfileFillLine } from '../utils/customProfileCapacity';
 
 export default function ProfileWorkspace({ customProfile, editableProfile, mirror, lockRight, height, diameter,
-  thickness, rimRadius, fillLevel, showFillLine, onApply, onCancel, renderMode = 'wireframe', ...appearance }) {
+  thickness, rimRadius, fillLevel, showFillLine, onApply, onCancel, renderMode = 'wireframe', technicalGrainIntensity = 1, technicalGrainScale = 0.8, technicalStippleDensity = 4, technicalShadingStrength = 1, ...appearance }) {
   const [previewRenderMode, setPreviewRenderMode] = useState(renderMode);
   const [initialModel] = useState(() => createEditorModel(customProfile, editableProfile, height, diameter, mirror, lockRight));
   const [previewModel, setPreviewModel] = useState(initialModel);
@@ -39,7 +39,7 @@ export default function ProfileWorkspace({ customProfile, editableProfile, mirro
           </div>
         </header>
         <div className="preview-stage">
-          {preview ? <Cylinder {...appearance} renderMode={previewRenderMode} height={height} diameter={preview.diameter} thickness={thickness}
+          {preview ? <Cylinder {...appearance} renderMode={previewRenderMode} technicalGrainIntensity={technicalGrainIntensity} technicalGrainScale={technicalGrainScale} technicalStippleDensity={technicalStippleDensity} technicalShadingStrength={technicalShadingStrength} height={height} diameter={preview.diameter} thickness={thickness}
             rimRadius={rimRadius} customProfile={preview.points} showFillLine={showFillLine} fillLine={preview.fillLine} />
             : <p className="preview-empty">Your vessel will appear here when the profile has width and height.</p>}
         </div>

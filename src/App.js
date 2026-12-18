@@ -53,6 +53,10 @@ function App() {
   const [zoom, setZoom] = useState(1);
   const [viewport, setViewport] = useState({ width: window.innerWidth, height: window.innerHeight });
   const [renderMode, setRenderMode] = useState('wireframe');
+  const [technicalGrainIntensity, setTechnicalGrainIntensity] = useState(1);
+  const [technicalGrainScale, setTechnicalGrainScale] = useState(0.8);
+  const [technicalStippleDensity, setTechnicalStippleDensity] = useState(4);
+  const [technicalShadingStrength, setTechnicalShadingStrength] = useState(1);
   const [showDimensions, setShowDimensions] = useState(false);
   const [showFillLine, setShowFillLine] = useState(false);
   const [roughness, setRoughness] = useState(0.00);
@@ -491,7 +495,7 @@ function App() {
         <ProfileWorkspace customProfile={customProfile} editableProfile={editableProfile}
           mirror={mirror} lockRight={lockRight} height={height} diameter={diameter}
           thickness={thickness} rimRadius={rimRadius} fillLevel={fillLevel}
-          strokeColor={strokeColor} zoom={zoom} renderMode={renderMode} showFillLine={showFillLine} showDimensions={showDimensions} onDimensionsChange={setShowDimensions}
+          strokeColor={strokeColor} zoom={zoom} renderMode={renderMode} technicalGrainIntensity={technicalGrainIntensity} technicalGrainScale={technicalGrainScale} technicalStippleDensity={technicalStippleDensity} technicalShadingStrength={technicalShadingStrength} showFillLine={showFillLine} showDimensions={showDimensions} onDimensionsChange={setShowDimensions}
           roughness={roughness} opacity={opacity} metalness={metalness}
           materialRoughness={materialRoughness} flatShading={flatShading}
           onApply={handleProfileFromEditor} onCancel={() => { cancelParameterTransaction(); setIsEditing(false); }} />
@@ -535,6 +539,7 @@ function App() {
                 strokeColor={strokeColor}
                 zoom={zoom}  // Pass zoom for 3D camera control
                 renderMode={renderMode}
+                technicalGrainIntensity={technicalGrainIntensity} technicalGrainScale={technicalGrainScale} technicalStippleDensity={technicalStippleDensity} technicalShadingStrength={technicalShadingStrength}
                 showFillLine={showFillLine} showDimensions={showDimensions} onDimensionsChange={setShowDimensions}
                 fillLine={fillLine}
                 roughness={roughness}
@@ -711,6 +716,45 @@ function App() {
                   value={opacity}
                   onChange={setOpacity}
                 />
+                {renderMode === 'technical' && (<>
+                  <SliderWithInput
+                    id="technicalGrainIntensity"
+                    label="Stipple contrast"
+                    min={0}
+                    max={1}
+                    step={0.01}
+                    value={technicalGrainIntensity}
+                    onChange={setTechnicalGrainIntensity}
+                  />
+                  <SliderWithInput
+                    id="technicalGrainScale"
+                    label="Stipple dot size"
+                    min={0.05}
+                    max={4}
+                    step={0.05}
+                    value={technicalGrainScale}
+                    onChange={setTechnicalGrainScale}
+                  />
+                  <SliderWithInput
+                    id="technicalStippleDensity"
+                    label="Stipple density"
+                    min={0}
+                    max={30}
+                    step={0.25}
+                    value={technicalStippleDensity}
+                    onChange={setTechnicalStippleDensity}
+                  />
+                  <SliderWithInput
+                    id="technicalShadingStrength"
+                    label="Directional stipple shading"
+                    min={0}
+                    max={3}
+                    step={0.05}
+                    value={technicalShadingStrength}
+                    onChange={setTechnicalShadingStrength}
+                  />
+                  <p className="file-help">Density controls uniform marks; directional shading adds marks away from the virtual light. Set shading to 0 for a uniform surface. Dot size scales with the vessel; the same settings retain similar fineness across sizes.</p>
+                </>)}
                 {renderMode === 'surface' && (<>
                   <SliderWithInput
                     id="metalness"

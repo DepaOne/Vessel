@@ -24,6 +24,20 @@ jest.mock('./components/ProfileEditor', () => {
 
 const getNumberInput = label => screen.getByText(label).parentElement.querySelector('input[type="number"]');
 
+test('shows technical stipple controls only in Technical mode', () => {
+  render(<App />);
+
+  fireEvent.click(screen.getByRole('radio', { name: 'Technical' }));
+  expect(screen.getAllByLabelText('Stipple contrast').length).toBeGreaterThan(0);
+  expect(screen.getAllByLabelText('Stipple dot size').length).toBeGreaterThan(0);
+  expect(screen.getAllByLabelText('Stipple density').length).toBeGreaterThan(0);
+
+  fireEvent.click(screen.getByRole('radio', { name: 'Surface' }));
+  expect(screen.queryAllByLabelText('Stipple contrast')).toHaveLength(0);
+  expect(screen.queryAllByLabelText('Stipple dot size')).toHaveLength(0);
+  expect(screen.queryAllByLabelText('Stipple density')).toHaveLength(0);
+});
+
 test('links imported profile dimensions while preserving proportions by default', () => {
   render(<App />);
 

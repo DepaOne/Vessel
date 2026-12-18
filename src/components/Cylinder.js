@@ -11,6 +11,7 @@ import { configureVesselCamera, setVesselCameraView } from '../utils/cameraView'
 import './Cylinder.css';
 import DimensionOverlay from './DimensionOverlay';
 import { getDimensionLayout } from '../utils/dimensionLayout';
+import { createTechnicalStippleMaterial } from '../rendering/technicalStippleMaterial';
 
 const Cylinder = ({
   diameter,
@@ -19,6 +20,10 @@ const Cylinder = ({
   rimRadius = 0,
   strokeColor,
   renderMode = 'wireframe',
+  technicalGrainIntensity = 1,
+  technicalGrainScale = 0.8,
+  technicalStippleDensity = 4,
+  technicalShadingStrength = 1,
   showFillLine = false,
   showDimensions = false,
   onDimensionsChange,
@@ -226,16 +231,12 @@ const Cylinder = ({
       const mesh = new THREE.Mesh(geometry, material);
       scene.add(mesh);
     } else if (renderMode === 'technical') {
-      const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({
-        color: 0xd8d8d8,
-        metalness: 0,
-        roughness: 1,
-        side: THREE.DoubleSide,
-        transparent: opacity < 1,
-        opacity: opacity,
-        flatShading: false,
+      const technicalMesh = new THREE.Mesh(geometry, createTechnicalStippleMaterial({
+        height, diameter, dotSize: technicalGrainScale, density: technicalStippleDensity,
+        contrast: technicalGrainIntensity, shadingStrength: technicalShadingStrength
       }));
-      scene.add(mesh);
+
+      scene.add(technicalMesh);
 
       const featureEdges = new THREE.EdgesGeometry(geometry, 18);
       scene.add(new THREE.LineSegments(featureEdges, new THREE.LineBasicMaterial({
@@ -250,14 +251,17 @@ const Cylinder = ({
         new THREE.Vector2(mount.clientWidth, mount.clientHeight),
         scene,
         camera,
-        [mesh]
+        [technicalMesh]
       );
       outlinePass.edgeStrength = 2;
       outlinePass.edgeThickness = 1;
       outlinePass.edgeGlow = 0;
       outlinePass.visibleEdgeColor.set(strokeColor || '#363636');
       outlinePass.hiddenEdgeColor.set('#8b8b8b');
-      outlinePass.usePatternTexture = true;
+      // With no patternTexture assigned, Three samples its black fallback.
+      // The additive pattern term then fills the vessel with white, hiding the
+      // surface colour underneath. Keep this disabled for surface stippling.
+      outlinePass.usePatternTexture = false;
       outlineComposer.addPass(outlinePass);
       outlineComposer.addPass(new OutputPass());
     } else {
@@ -328,7 +332,7 @@ const Cylinder = ({
         .map(point => new THREE.Vector2(point.x, point.y));
     }
 
-  }, [diameter, height, thickness, rimRadius, strokeColor, renderMode, roughness, zoom, customProfile, opacity, metalness, materialRoughness, flatShading, showFillLine, fillLine?.y, fillLine?.radius]);
+  }, [diameter, height, thickness, rimRadius, strokeColor, renderMode, technicalGrainIntensity, technicalGrainScale, technicalStippleDensity, technicalShadingStrength, roughness, zoom, customProfile, opacity, metalness, materialRoughness, flatShading, showFillLine, fillLine?.y, fillLine?.radius]);
 
   useEffect(() => () => {
     const renderer = rendererRef.current;
