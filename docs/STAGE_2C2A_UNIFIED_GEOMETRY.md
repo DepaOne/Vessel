@@ -121,3 +121,8 @@ and 120,000-sample budgets mean dense or highly curved authored profiles can
 exceed it. Such a profile remains an exterior and is not simplified silently.
 The 50 ms target is an initial goal, not a guarantee; upper-budget interactive
 latency and memory need later hardware acceptance.
+## Subsequent lifecycle preparation
+
+Stage 2C.2b.1 adds defensive source validation, contract selectors and lazy,
+immutable publication ownership around this entry point. Production consumers
+still do not evaluate it. See [the lifecycle contract](STAGE_2C2B1_GEOMETRY_LIFECYCLE.md).

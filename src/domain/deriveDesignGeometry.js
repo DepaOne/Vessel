@@ -10,6 +10,12 @@ import { validateEditorModel } from '../utils/editableProfile';
 import { getFilledVolumeMl } from '../utils/vesselCapacity';
 
 const pending = () => ({ status: 'not-evaluated', reason: 'upstream-stage-unavailable' });
+const validPoints = (points, minimum) => Array.isArray(points) && points.length >= minimum &&
+    Array.from(points).every(p => p && Number.isFinite(p.x) && Number.isFinite(p.y));
+const validEditor = editor => editor && Array.isArray(editor.anchors) &&
+    Array.from(editor.anchors).every(a => a && Number.isFinite(a.x) && Number.isFinite(a.y) &&
+        (!a.c1 || (Number.isFinite(a.c1.x) && Number.isFinite(a.c1.y))) &&
+        (!a.c2 || (Number.isFinite(a.c2.x) && Number.isFinite(a.c2.y)))) && validateEditorModel(editor);
 const invalidOptions = value => value !== undefined && (!value || typeof value !== 'object' || Array.isArray(value));
 
 function bounds(points) {
@@ -46,13 +52,12 @@ export function deriveDesignGeometry(design, options = {}) {
     result.interpretation = complete ? 'complete-exterior' : profile.kind === 'default' ? 'default' : 'legacy-custom';
 
     if (!complete) {
-        if (profile.kind === 'bezier' && !profile.legacySamples && !validateEditorModel(profile.editor)) {
+        if (profile.kind === 'bezier' && !profile.legacySamples && !validEditor(profile.editor)) {
             result.exterior = { status: 'invalid-input', reason: 'legacy-profile-unavailable' };
             return result;
         }
         const points = profile.kind === 'default' ? null : getDesignProfilePoints(profile);
-        if (profile.kind !== 'default' && (!Array.isArray(points) || points.length < 2 ||
-            points.some(point => !point || !Number.isFinite(point.x) || !Number.isFinite(point.y)))) {
+        if (profile.kind !== 'default' && !validPoints(points, 2)) {
             result.exterior = { status: 'invalid-input', reason: 'legacy-profile-unavailable' };
             return result;
         }
@@ -61,7 +66,7 @@ export function deriveDesignGeometry(design, options = {}) {
             : getCustomProfileInterior(points, height, diameter, thickness, rimRadius);
         const outline = profile.kind === 'default' ? legacy.points : legacy.outerProfile;
         const inner = profile.kind === 'default' ? legacy.innerPoints : legacy.innerProfile;
-        if (!outline?.length || !inner?.length) {
+        if (!validPoints(outline, 2) || !validPoints(inner, 2)) {
             result.exterior = { status: 'unsupported', reason: 'legacy-geometry-unavailable' };
             return result;
         }
@@ -74,7 +79,9 @@ export function deriveDesignGeometry(design, options = {}) {
         const brimMl = getRevolvedProfileVolumeMl(inner);
         const usableMl = Number.isFinite(dimensions.fillLevel) && dimensions.fillLevel >= 1 && dimensions.fillLevel <= 100
             ? getFilledVolumeMl(brimMl, dimensions.fillLevel) : null;
-        result.capacity = { status: 'legacy', brimMl, usableMl };
+        result.capacity = Number.isFinite(brimMl) && brimMl >= 0
+            ? { status: 'legacy', brimMl, usableMl }
+            : { status: 'unavailable', reason: 'non-finite-legacy-capacity', brimMl: null, usableMl: null };
         return result;
     }
 
@@ -82,6 +89,10 @@ export function deriveDesignGeometry(design, options = {}) {
     let sourceEdgeProvenance;
     if (profile.kind === 'sampled') {
         sourcePoints = profile.points;
+        if (!validPoints(sourcePoints, 3)) {
+            result.exterior = { status: 'invalid-input', reason: 'source-sampling-unavailable' };
+            return result;
+        }
         sourceEdgeProvenance = sourcePoints.slice(1).map((_, index) => ({
             kind: 'sampled-edge', sourceSegmentIndex: index, sourcePointIndices: [index, index + 1]
         }));
@@ -90,13 +101,12 @@ export function deriveDesignGeometry(design, options = {}) {
         result.exterior = { status: 'invalid-input', reason: 'conflicting-complete-exterior-source' };
         return result;
     } else {
-        const editor = validateEditorModel(profile.editor);
+        const editor = validEditor(profile.editor);
         const sampled = editor ? sampleOrderedEditorGeometry(editor.anchors, editor.segments) : null;
         sourcePoints = sampled ? normalizeExterior(sampled.points, 'svg') : null;
         sourceEdgeProvenance = sampled?.edgeProvenance.map(edge => ({ kind: 'bezier-edge', ...edge })) ?? null;
     }
-    if (!Array.isArray(sourcePoints) || sourcePoints.length < 3 || sourcePoints.some(point =>
-        !point || !Number.isFinite(point.x) || !Number.isFinite(point.y))) {
+    if (!validPoints(sourcePoints, 3)) {
         result.exterior = { status: 'invalid-input', reason: 'source-sampling-unavailable' };
         return result;
     }
@@ -107,6 +117,10 @@ export function deriveDesignGeometry(design, options = {}) {
         return result;
     }
     const exterior = scaleExterior(sourcePoints, height, diameter);
+    if (!validPoints(exterior, 3)) {
+        result.exterior = { status: 'invalid-input', reason: 'non-finite-scaled-exterior' };
+        return result;
+    }
     const setExteriorFromValidation = validation => {
         result.exterior = {
             status: validation.valid ? 'valid' : 'invalid', profile: exterior,

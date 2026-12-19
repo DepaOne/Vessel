@@ -1,7 +1,8 @@
 import { exteriorBounds } from '../utils/orderedExternalProfile';
 import { getCustomProfileInterior } from '../utils/customProfileCapacity';
-import React, { useCallback, useMemo, useState, useRef, useLayoutEffect } from 'react';
+import React, { useCallback, useMemo, useState, useRef, useLayoutEffect, useEffect } from 'react';
 import ProfileEditor from './ProfileEditor';
+import { useGeometryOwnership } from '../hooks/useGeometryOwnership';
 import Cylinder from './Cylinder';
 import { createEditorModel, sampleEditorProfile } from '../utils/editableProfile';
 import { getDiameterForProfileHeight } from '../utils/profileDimensions';
@@ -9,7 +10,7 @@ import { getCustomProfileCapacityMl, getCustomProfileFillLine } from '../utils/c
 
 const PreviewCylinder = React.memo(Cylinder);
 
-export default function ProfileWorkspace({ customProfile, editableProfile, sectionKind, mirror, lockRight, height, diameter,
+export default function ProfileWorkspace({ geometryDesign, geometrySessionId, customProfile, editableProfile, sectionKind, mirror, lockRight, height, diameter,
   thickness, rimRadius, fillLevel, showFillLine, onApply, onCancel, renderMode = 'wireframe', technicalGrainIntensity = 1, technicalGrainScale = 0.8, technicalStippleDensity = 4, technicalShadingStrength = 1, ...appearance }) {
   const [previewRenderMode, setPreviewRenderMode] = useState(renderMode);
   const [initialModel] = useState(() => createEditorModel(customProfile, editableProfile, height, diameter, mirror, lockRight, sectionKind));
@@ -32,6 +33,17 @@ export default function ProfileWorkspace({ customProfile, editableProfile, secti
       fillLine: showFillLine ? getCustomProfileFillLine(points, previewHeight, previewDiameter, thickness, fillLevel, rimRadius, previewModel.sectionKind) : null
     };
   }, [sampled, previewModel.sectionKind, height, thickness, rimRadius, fillLevel, showFillLine]);
+  const { publish: publishDraft } = useGeometryOwnership('draft');
+  // previewModel is already published/coalesced by ProfileEditor (120 ms).
+  // Keep this owner lazy until atomic production activation.
+  useEffect(() => {
+    if (!geometryDesign) return;
+    publishDraft({ ...geometryDesign,
+      profile: { id: geometryDesign.profile.id, kind: 'bezier', sectionKind: previewModel.sectionKind, editor: previewModel },
+      dimensions: { ...geometryDesign.dimensions, height: candidate?.height ?? height,
+        diameter: candidate?.diameter ?? diameter, thickness, rimRadius, fillLevel }
+    }, { sessionId: geometrySessionId });
+  }, [publishDraft, geometryDesign, geometrySessionId, previewModel, candidate, height, diameter, thickness, rimRadius, fillLevel]);
   const lastValidPreview = useRef(null);
   useLayoutEffect(() => { if (candidate) lastValidPreview.current = candidate; }, [candidate]);
   const preview = candidate || lastValidPreview.current;

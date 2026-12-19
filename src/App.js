@@ -8,6 +8,7 @@ import ContainerSVG from './components/ContainerSVG';
 import Cylinder from './components/Cylinder';
 import SVGImporter from './components/SVGImporter';
 import ProfileWorkspace from './components/ProfileWorkspace';
+import { useGeometryOwnership } from './hooks/useGeometryOwnership';
 import { sampleEditorProfile } from './utils/editableProfile';
 import { updateDocument, identifyEditor } from './utils/wareDocument';
 import ProjectFiles from './components/ProjectFiles';
@@ -78,6 +79,13 @@ function App() {
   const [lockRight, setLockRight] = useState(true);
 
   const documentRef = useRef(null);
+  const geometrySession = useRef(0);
+  const { snapshot: geometrySnapshot, publish: publishGeometry } = useGeometryOwnership('current');
+  const publishDocumentGeometry = useCallback(document => {
+    const placement = document?.placements.find(p => p.id === document.workspace.activePlacementId);
+    const design = placement && document.designs[placement.designId];
+    if (design) publishGeometry(design, { sessionId: geometrySession.current });
+  }, [publishGeometry]);
   const historyRef = useRef(createDesignHistory(100));
   const transactionRef = useRef(null);
   const [, setHistoryRevision] = useState(0);
@@ -103,6 +111,7 @@ function App() {
       ...document,
       designs: { ...document.designs, [placement.designId]: design }
     };
+    publishDocumentGeometry(documentRef.current);
   };
 
   const applyDesignSnapshot = (design) => {
@@ -140,8 +149,10 @@ function App() {
       opacity, metalness, materialRoughness, flatShading,
       strokeColor, pathStrokeColor,
     });
+    publishDocumentGeometry(documentRef.current);
     return documentRef.current;
   }, [
+    publishDocumentGeometry,
     customProfile, editableProfile, sectionKind, mirror, lockRight, preserveProfileProportions,
     volume, height, diameter, thickness, fillLevel, rimRadius,
     activeView, zoom, renderMode, showFillLine, showDimensions, viewport,
@@ -149,8 +160,26 @@ function App() {
     strokeColor, pathStrokeColor
   ]);
 
+  // Publish authored state only. No unified derivation is activated here yet.
+  const latestProject = useRef(getProject);
+  latestProject.current = getProject;
+  useEffect(() => {
+    if (!documentRef.current) latestProject.current();
+    const document = documentRef.current;
+    const placement = document.placements.find(p => p.id === document.workspace.activePlacementId);
+    const design = document.designs[placement.designId];
+    publishGeometry({ ...design,
+      dimensions: { ...design.dimensions, height, diameter, thickness, rimRadius, fillLevel, volume },
+      preferences: { ...design.preferences, mirror, lockRight, preserveProfileProportions },
+      material: { ...design.material, opacity, metalness, roughness: materialRoughness, flatShading }
+    }, { sessionId: geometrySession.current });
+  }, [publishGeometry, height, diameter, thickness, rimRadius, fillLevel, volume,
+    mirror, lockRight, preserveProfileProportions, opacity, metalness, materialRoughness, flatShading]);
+
   const loadProject = (patch) => {
+    geometrySession.current++;
     documentRef.current = patch.document;
+    publishDocumentGeometry(patch.document);
     // Apply to state
     setCustomProfile(patch.customProfile);
     setSectionKind(patch.sectionKind);
@@ -239,6 +268,7 @@ function App() {
         strokeColor, pathStrokeColor,
       });
       documentRef.current = afterDocument;
+      publishDocumentGeometry(afterDocument);
       setHeight(next.dimensions.height);
       setDiameter(next.dimensions.diameter);
       setVolume(next.dimensions.volume);
@@ -280,6 +310,7 @@ function App() {
     if (!before) return;
     const afterDocument = updateDocument(documentRef.current, nextState);
     documentRef.current = afterDocument;
+    publishDocumentGeometry(afterDocument);
     const designId = activeDesignId();
     const afterDesign = designId ? afterDocument.designs[designId] : null;
     if (afterDesign) setHistoryAndRef(pushDesignEdit(historyRef.current, designId, before, afterDesign, label));
@@ -460,6 +491,7 @@ function App() {
       strokeColor, pathStrokeColor
     });
     documentRef.current = nextDocument;
+    publishDocumentGeometry(nextDocument);
     setSectionKind(nextKind);
     setCustomProfile(norm);
     setEditableProfile(nextEditable);
@@ -476,7 +508,7 @@ function App() {
         setHistoryAndRef(pushDesignEdit(historyRef.current, designId, before, after, 'Apply profile edit'));
       }
     }
-  }, [height, diameter, volume, thickness, fillLevel, rimRadius, editableProfile, mirror, lockRight, preserveProfileProportions, activeView, zoom, renderMode, showFillLine, showDimensions, viewport, opacity, metalness, materialRoughness, flatShading, strokeColor, pathStrokeColor]);
+  }, [publishDocumentGeometry, height, diameter, volume, thickness, fillLevel, rimRadius, editableProfile, mirror, lockRight, preserveProfileProportions, activeView, zoom, renderMode, showFillLine, showDimensions, viewport, opacity, metalness, materialRoughness, flatShading, strokeColor, pathStrokeColor]);
 
   const construction = customProfile && sectionKind ? getCustomProfileInterior(customProfile, height, diameter, thickness, rimRadius, sectionKind) : null;
   const calculatedCapacity = customProfile
@@ -491,7 +523,7 @@ function App() {
   return (
     <div className="App">
       {isEditing ? (
-        <ProfileWorkspace customProfile={customProfile} sectionKind={sectionKind} editableProfile={editableProfile}
+        <ProfileWorkspace geometryDesign={geometrySnapshot?.design} geometrySessionId={geometrySnapshot?.sessionId} customProfile={customProfile} sectionKind={sectionKind} editableProfile={editableProfile}
           mirror={mirror} lockRight={lockRight} height={height} diameter={diameter}
           thickness={thickness} rimRadius={rimRadius} fillLevel={fillLevel}
           strokeColor={strokeColor} zoom={zoom} renderMode={renderMode} technicalGrainIntensity={technicalGrainIntensity} technicalGrainScale={technicalGrainScale} technicalStippleDensity={technicalStippleDensity} technicalShadingStrength={technicalShadingStrength} showFillLine={showFillLine} showDimensions={showDimensions} onDimensionsChange={setShowDimensions}

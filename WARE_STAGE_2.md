@@ -325,3 +325,10 @@ cavity and 1e capacity stages while retaining separate upstream results on
 failure. Default and legacy designs explicitly retain their existing geometry
 interpretations. Production consumers, persistence and history are unchanged.
 See [the 2C.2a contract and benchmark notes](docs/STAGE_2C2A_UNIFIED_GEOMETRY.md).
+
+## Stage 2C.2b.1: Geometry contract and lifecycle preparation
+
+Immutable current-design, published-draft and isolated solver-candidate ownership
+is implemented with lazy revision-based evaluation. Production consumers remain
+on their existing paths pending atomic activation. See
+[the ownership, invalidation and failure contract](docs/STAGE_2C2B1_GEOMETRY_LIFECYCLE.md).

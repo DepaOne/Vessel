@@ -221,3 +221,23 @@ test('dispatches the default and legacy profiles using their established geometr
     expect(legacyResult.capacity.brimMl).toBeCloseTo(getCustomProfileCapacityMl(validProfiles.cylinder, 59, 92, 2, 0), 12);
     expect(legacyResult.capacity.usableMl).toBeCloseTo(legacyResult.capacity.brimMl * 0.75, 12);
 });
+test.each([undefined, null, {}, [], [null, {}, {}], new Array(3), [{ x: Infinity, y: 0 }, { x: 1, y: 0 }, { x: 1, y: 2 }]])('malformed ordered samples fail safely: %p', points => {
+    const result = deriveDesignGeometry(design(points));
+    expect(result.exterior.status).toBe('invalid-input');
+    expect(result.capacity.brimMl).toBeNull();
+    expect(result.material.status).toBe('not-evaluated');
+});
+
+test('sparse Bezier anchors are rejected before sampling for both interpretations', () => {
+    for (const sectionKind of [undefined, 'complete-exterior']) {
+        const source = { ...design([]), profile: { kind: 'bezier', sectionKind, editor: { anchors: new Array(3) } } };
+        expect(deriveDesignGeometry(source).exterior.status).toBe('invalid-input');
+    }
+});
+
+test('overflowing default dimensions never expose non-finite capacity', () => {
+    const source = { profile: { kind: 'default' }, dimensions: { height: 1e200, diameter: 1e200, thickness: 2, rimRadius: 0, fillLevel: 90 } };
+    const result = deriveDesignGeometry(source);
+    expect(result.capacity.brimMl).toBeNull();
+    expect(result.capacity.usableMl).toBeNull();
+});
