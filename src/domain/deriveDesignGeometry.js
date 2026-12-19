@@ -1,0 +1,238 @@
+import { getDesignProfilePoints } from './designProfile';
+import { normalizeExterior, sampleOrderedEditorGeometry, scaleExterior, validateExterior, exteriorMeasurements } from '../utils/orderedExternalProfile';
+import { constructOrderedMaterialSection, MAX_MATERIAL_SECTION_POINTS } from '../utils/orderedMaterialSection';
+import { classifyOrderedCavity } from '../utils/orderedCavityClassification';
+import { calculateOrderedCavityCapacity } from '../utils/orderedCavityCapacity';
+import { createDefaultCupProfile } from '../utils/defaultCupProfile';
+import { getCustomProfileInterior } from '../utils/customProfileCapacity';
+import { getRevolvedProfileVolumeMl } from '../utils/revolvedProfileVolume';
+import { validateEditorModel } from '../utils/editableProfile';
+import { getFilledVolumeMl } from '../utils/vesselCapacity';
+
+const pending = () => ({ status: 'not-evaluated', reason: 'upstream-stage-unavailable' });
+const invalidOptions = value => value !== undefined && (!value || typeof value !== 'object' || Array.isArray(value));
+
+function bounds(points) {
+  if (!points.length) return null;
+  return points.reduce((result, point) => ({
+    minX: Math.min(result.minX, point.x), maxX: Math.max(result.maxX, point.x),
+    minY: Math.min(result.minY, point.y), maxY: Math.max(result.maxY, point.y)
+  }), { minX: Infinity, maxX: -Infinity, minY: Infinity, maxY: -Infinity });
+}
+
+/** Derive geometry from a Ware design without mutating or persisting source data. */
+export function deriveDesignGeometry(design, options = {}) {
+  const result = {
+    interpretation: 'unknown', exterior: pending(), material: pending(), cavity: pending(),
+    opening: { ...pending(), height: null }, spill: { ...pending(), height: null },
+    capacity: { ...pending(), brimMl: null, usableMl: null },
+    fill: { ...pending(), height: null, volumeMl: null }, diagnostics: {}
+  };
+  const profile = design?.profile;
+  const dimensions = design?.dimensions;
+  if (!profile || !dimensions || !['default', 'sampled', 'bezier'].includes(profile.kind) ||
+      (profile.sectionKind !== undefined && profile.sectionKind !== 'complete-exterior') ||
+      ![dimensions.height, dimensions.diameter, dimensions.thickness].every(value => Number.isFinite(value) && value > 0) ||
+      !Number.isFinite(dimensions.rimRadius) || dimensions.rimRadius < 0 || !options || typeof options !== 'object' || Array.isArray(options)) {
+    result.exterior = { status: 'invalid-input', reason: 'invalid-design-or-options' };
+    return result;
+  }
+  const { height, diameter, thickness, rimRadius } = dimensions;
+  const complete = profile.sectionKind === 'complete-exterior';
+  if (complete && profile.kind === 'default') {
+    result.exterior = { status: 'invalid-input', reason: 'invalid-source-interpretation' };
+    return result;
+  }
+  result.interpretation = complete ? 'complete-exterior' : profile.kind === 'default' ? 'default' : 'legacy-custom';
+
+  if (!complete) {
+    if (profile.kind === 'bezier' && !profile.legacySamples && !validateEditorModel(profile.editor)) {
+      result.exterior = { status: 'invalid-input', reason: 'legacy-profile-unavailable' };
+      return result;
+    }
+    const points = profile.kind === 'default' ? null : getDesignProfilePoints(profile);
+    if (profile.kind !== 'default' && (!Array.isArray(points) || points.length < 2 ||
+        points.some(point => !point || !Number.isFinite(point.x) || !Number.isFinite(point.y)))) {
+      result.exterior = { status: 'invalid-input', reason: 'legacy-profile-unavailable' };
+      return result;
+    }
+    const legacy = profile.kind === 'default'
+      ? createDefaultCupProfile(height, diameter, thickness, rimRadius)
+      : getCustomProfileInterior(points, height, diameter, thickness, rimRadius);
+    const outline = profile.kind === 'default' ? legacy.points : legacy.outerProfile;
+    const inner = profile.kind === 'default' ? legacy.innerPoints : legacy.innerProfile;
+    if (!outline?.length || !inner?.length) {
+      result.exterior = { status: 'unsupported', reason: 'legacy-geometry-unavailable' };
+      return result;
+    }
+    result.exterior = { status: 'legacy', profile: outline, measurements: { height, diameter } };
+    result.material = { status: 'legacy', profile: profile.kind === 'default' ? legacy.points : legacy.latheProfile,
+      bounds: bounds(profile.kind === 'default' ? legacy.points : legacy.latheProfile) };
+    result.cavity = { status: 'legacy', profile: inner };
+    const brimMl = getRevolvedProfileVolumeMl(inner);
+    const usableMl = Number.isFinite(dimensions.fillLevel) && dimensions.fillLevel >= 1 && dimensions.fillLevel <= 100
+      ? getFilledVolumeMl(brimMl, dimensions.fillLevel) : null;
+    result.capacity = { status: 'legacy', brimMl, usableMl };
+    return result;
+  }
+
+  let sourcePoints;
+  let sourceEdgeProvenance;
+  if (profile.kind === 'sampled') {
+    sourcePoints = profile.points;
+    sourceEdgeProvenance = sourcePoints.slice(1).map((_, index) => ({
+      kind: 'sampled-edge', sourceSegmentIndex: index, sourcePointIndices: [index, index + 1]
+    }));
+  }
+  else if (profile.legacySamples) {
+    result.exterior = { status: 'invalid-input', reason: 'conflicting-complete-exterior-source' };
+    return result;
+  } else {
+    const editor = validateEditorModel(profile.editor);
+    const sampled = editor ? sampleOrderedEditorGeometry(editor.anchors, editor.segments) : null;
+    sourcePoints = sampled ? normalizeExterior(sampled.points, 'svg') : null;
+    sourceEdgeProvenance = sampled?.edgeProvenance.map(edge => ({ kind: 'bezier-edge', ...edge })) ?? null;
+  }
+  if (!Array.isArray(sourcePoints) || sourcePoints.length < 3 || sourcePoints.some(point =>
+    !point || !Number.isFinite(point.x) || !Number.isFinite(point.y))) {
+    result.exterior = { status: 'invalid-input', reason: 'source-sampling-unavailable' };
+    return result;
+  }
+  const sourceBounds = exteriorMeasurements(sourcePoints);
+  if (!(sourceBounds.relative.absoluteHeight > 0) || !(sourceBounds.diameter > 0) ||
+      !Number.isFinite(sourceBounds.relative.absoluteHeight) || !Number.isFinite(sourceBounds.diameter)) {
+    result.exterior = { status: 'invalid', reason: 'degenerate-bounds' };
+    return result;
+  }
+  const exterior = scaleExterior(sourcePoints, height, diameter);
+  const setExteriorFromValidation = validation => {
+    result.exterior = {
+      status: validation.valid ? 'valid' : 'invalid', profile: exterior,
+      measurements: exteriorMeasurements(exterior), sourceEdgeProvenance,
+      reason: validation.valid ? null : validation.reason,
+      diagnostics: validation.valid ? validation : {
+        ...validation, authoredSourceSegments: validation.segmentIndices.map(index => sourceEdgeProvenance[index] ?? null)
+      }
+    };
+  };
+  if (rimRadius > 0) {
+    const validation = validateExterior(exterior);
+    setExteriorFromValidation(validation);
+    if (!validation.valid) {
+      return result;
+    }
+    result.material = { status: 'unsupported', reason: 'rounded-complete-exterior-rim-not-supported' };
+    return result;
+  }
+  if (invalidOptions(options.material)) {
+    setExteriorFromValidation(validateExterior(exterior));
+    result.material = { status: 'invalid-input', reason: 'invalid-material-options' };
+    return result;
+  }
+  if (exterior.length > MAX_MATERIAL_SECTION_POINTS) {
+    const validation = validateExterior(exterior);
+    setExteriorFromValidation(validation);
+    if (!validation.valid) {
+      result.material = { status: 'not-evaluated', reason: 'invalid-exterior' };
+      return result;
+    }
+  }
+  const material = constructOrderedMaterialSection(exterior, thickness, options.material);
+  const constructedExterior = material.section.exterior;
+  const stageDiagnostics = { ...material.section.diagnostics };
+  if (stageDiagnostics.analysis) {
+    stageDiagnostics.analysis = {
+      ...stageDiagnostics.analysis,
+      intersections: stageDiagnostics.analysis.intersections?.map(item => ({
+        ...item, authoredSources: item.segmentIndices?.map(edgeSource => sourceEdgeProvenance[edgeSource] ?? null) ?? []
+      })),
+      degenerates: stageDiagnostics.analysis.degenerates?.map(item => ({
+        ...item, authoredSources: item.segmentIndices?.map(edgeSource => sourceEdgeProvenance[edgeSource] ?? null) ?? []
+      }))
+    };
+  }
+  if (result.exterior.status !== 'valid') {
+    const exteriorDiagnostics = constructedExterior.state === 'invalid' ? stageDiagnostics : material.section.diagnostics.exteriorValidation || {
+      status: constructedExterior.state,
+      detailAvailability: 'not-exposed-by-material-constructor'
+    };
+    result.exterior = {
+      status: constructedExterior.state === 'valid' ? 'valid' : constructedExterior.state === 'invalid' ? 'invalid' : 'incomplete',
+      profile: constructedExterior.profile?.length ? constructedExterior.profile : exterior,
+      measurements: constructedExterior.measurements || exteriorMeasurements(exterior),
+      sourceEdgeProvenance,
+      reason: constructedExterior.state === 'invalid' ? stageDiagnostics.reason : null,
+      diagnostics: exteriorDiagnostics
+    };
+    result.diagnostics.exterior = exteriorDiagnostics;
+  }
+  const edgeSource = index => Number.isInteger(index) ? sourceEdgeProvenance[index] ?? null : null;
+  const rawOffset = material.rawOffset && { ...material.rawOffset,
+    segments: material.rawOffset.segments.map(segment => segment && ({
+      ...segment, authoredSource: edgeSource(segment.sourceSegmentIndex)
+    })),
+    joins: material.rawOffset.joins.map(join => ({
+      ...join,
+      authoredSources: [edgeSource(join.pointIndex - 1), edgeSource(join.pointIndex)].filter(Boolean)
+    }))
+  };
+  const boundary = material.section.material.boundary;
+  const materialBoundary = boundary && { ...boundary, edges: boundary.edges.map(edge => ({
+    ...edge, authoredSource: edgeSource(edge.sourceSegmentIndex)
+  })) };
+  const clearanceSegments = material.clearance?.segments?.map(segment => ({
+    ...segment,
+    nearest: segment.nearest ? { ...segment.nearest, authoredSource: edgeSource(segment.nearest.sourceSegmentIndex) } : segment.nearest
+  })) ?? null;
+  result.diagnostics.material = { status: material.status, section: stageDiagnostics,
+    rawOffset, axisConnection: material.axisConnection,
+    clearance: material.clearance ? { ...material.clearance, segments: clearanceSegments } : null };
+  if (material.status === 'invalid-exterior') {
+    result.material = { status: 'not-evaluated', reason: 'invalid-exterior' };
+    return result;
+  }
+  result.material = { status: material.status, reason: material.section.material.reason,
+    boundary: materialBoundary, bounds: bounds(material.section.material.boundary?.vertices || []) };
+  if (material.status !== 'supported') return result;
+
+  if (invalidOptions(options.classification)) {
+    result.cavity = { status: 'invalid-input', reason: 'invalid-classification-options' };
+    return result;
+  }
+  const classification = classifyOrderedCavity(material, options.classification);
+  const cavityMaterialSource = index => {
+    const materialEdgeIndex = classification.section.cavity.boundary?.edges?.[index]?.materialEdgeIndex;
+    return Number.isInteger(materialEdgeIndex) ? materialBoundary?.edges?.[materialEdgeIndex]?.authoredSource ?? null : null;
+  };
+  const classificationDiagnostics = { ...classification.diagnostics };
+  if (Array.isArray(classificationDiagnostics.segmentIndices)) {
+    classificationDiagnostics.authoredSourceSegments = classificationDiagnostics.segmentIndices.map(cavityMaterialSource);
+  }
+  if (Array.isArray(classificationDiagnostics.intersections)) {
+    classificationDiagnostics.intersections = classificationDiagnostics.intersections.map(intersection => ({
+      ...intersection,
+      authoredSources: intersection.segmentIndices?.map(cavityMaterialSource) ?? []
+    }));
+  }
+  result.diagnostics.classification = { ...classificationDiagnostics, stats: classification.stats,
+    surroundingSpace: classification.surroundingSpace };
+  const cavity = classification.section.cavity;
+  const cavityBoundary = cavity.boundary && { ...cavity.boundary, edges: cavity.boundary.edges.map((edge, index) => ({
+    ...edge, authoredSource: cavityMaterialSource(index)
+  })) };
+  result.cavity = { status: classification.status, reason: classification.diagnostics.reason,
+    ...cavity, ...(cavityBoundary ? { boundary: cavityBoundary } : {}) };
+  result.opening = { status: classification.section.opening.state, ...classification.section.opening };
+  result.spill = { status: classification.section.spill.state, ...classification.section.spill };
+  if (classification.status !== 'resolved') return result;
+
+  if (invalidOptions(options.capacity)) {
+    result.capacity = { status: 'invalid-input', reason: 'invalid-capacity-options', brimMl: null, usableMl: null };
+    return result;
+  }
+  const capacity = calculateOrderedCavityCapacity(classification, options.capacity);
+  result.diagnostics.capacity = { ...capacity.diagnostics, stats: capacity.stats };
+  result.capacity = { status: capacity.status, ...capacity.section.capacity };
+  result.fill = { status: capacity.fill.state, ...capacity.fill };
+  return result;
+}

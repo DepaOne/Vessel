@@ -317,3 +317,11 @@ offset, classification, rendering and UI behavior are unchanged.
 See [the implementation and acceptance report](docs/STAGE_2C1C_ORDERED_EXTERIOR.md)
 for file responsibilities, supported cases, deliberate import restrictions,
 performance measurements, automated verification and outstanding manual checks.
+
+## Stage 2C.2a: Unified geometry derivation
+
+An isolated pure design-level derivation composes the ordered 1c material, 1d
+cavity and 1e capacity stages while retaining separate upstream results on
+failure. Default and legacy designs explicitly retain their existing geometry
+interpretations. Production consumers, persistence and history are unchanged.
+See [the 2C.2a contract and benchmark notes](docs/STAGE_2C2A_UNIFIED_GEOMETRY.md).

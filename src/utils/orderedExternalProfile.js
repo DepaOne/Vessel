@@ -106,7 +106,7 @@ function roots(a,b,c,d) {
   const disc=B*B-4*A*C;
   return disc<0?[]:[(-B+Math.sqrt(disc))/(2*A),(-B-Math.sqrt(disc))/(2*A)];
 }
-export function sampleOrderedEditorPoints(anchors) {
+function sampleEditorGeometry(anchors, sourceSegments, includeProvenance) {
   if(!Array.isArray(anchors)||anchors.length<2||anchors.length>MAX_PROFILE_SOURCE_POINTS||editorLimitError(anchors)) return null;
   let minX=Infinity,maxX=-Infinity,minY=Infinity,maxY=-Infinity;
   for(const anchor of anchors) for(const p of [anchor,anchor.c1,anchor.c2].filter(Boolean)) {
@@ -114,13 +114,25 @@ export function sampleOrderedEditorPoints(anchors) {
     minX=Math.min(minX,p.x);maxX=Math.max(maxX,p.x);minY=Math.min(minY,p.y);maxY=Math.max(maxY,p.y);
   }
   const tolerance=Math.max(1e-10, Math.max(maxX-minX,maxY-minY)*1e-5);
-  const result=[];
-  const emit=p=>{ if(result.length>=MAX_EDITOR_SAMPLE_WORK) throw new Error('profile_limit'); result.push(p); };
+  const points=[], edgeProvenance=includeProvenance?[]:null;
+  const emit=(p, provenance=null)=>{
+    if(points.length>=MAX_EDITOR_SAMPLE_WORK) throw new Error('profile_limit');
+    if(points.length&&includeProvenance) edgeProvenance.push(provenance);
+    points.push(p);
+  };
+  const provenance=(segmentIndex,t0,t1)=>{
+    if(!includeProvenance) return null;
+    const from=anchors[segmentIndex],to=anchors[segmentIndex+1];
+    const segment=Array.isArray(sourceSegments)?sourceSegments[segmentIndex]:null;
+    const matching=segment && (!from.id||segment.from===from.id) && (!to.id||segment.to===to.id);
+    return { sourceSegmentIndex:segmentIndex, sourceSegmentId:matching?segment.id:null,
+      fromAnchorId:from.id??null, toAnchorId:to.id??null, t0, t1 };
+  };
   try {
     emit({x:anchors[0].x,y:anchors[0].y});
     for(let i=1;i<anchors.length;i++) {
       const a=anchors[i-1],d=anchors[i],b=a.c2,c=d.c1;
-      if(!b||!c) {emit({x:d.x,y:d.y});continue;}
+      if(!b||!c) {emit({x:d.x,y:d.y},provenance(i-1,0,1));continue;}
       if([a,b,c,d].some(p=>!Number.isFinite(p.x)||!Number.isFinite(p.y))) return null;
       const at=t=>({x:(1-t)**3*a.x+3*(1-t)**2*t*b.x+3*(1-t)*t*t*c.x+t**3*d.x,y:(1-t)**3*a.y+3*(1-t)**2*t*b.y+3*(1-t)*t*t*c.y+t**3*d.y});
       const breaks=[0,...roots(a.x,b.x,c.x,d.x),...roots(a.y,b.y,c.y,d.y),1].filter(t=>t>=0&&t<=1).sort((x,y)=>x-y).filter((t,j,arr)=>!j||t-arr[j-1]>1e-10);
@@ -134,13 +146,19 @@ export function sampleOrderedEditorPoints(anchors) {
           const u=lengthSquared?Math.max(0,Math.min(1,((r.x-p.x)*dx+(r.y-p.y)*dy)/lengthSquared)):0;
           return Math.hypot(r.x-p.x-u*dx,r.y-p.y-u*dy);
         };
-        if(Math.max(...controls.map(distance))<=tolerance) emit(q);
+        if(Math.max(...controls.map(distance))<=tolerance) emit(q,provenance(i-1,s,t));
         else { if(depth>=24) throw new Error('sampling_limit'); flatten(s,(s+t)/2,depth+1);flatten((s+t)/2,t,depth+1); }
       };
       for(let j=1;j<breaks.length;j++) flatten(breaks[j-1],breaks[j]);
     }
-    return result;
+    return includeProvenance?{points,edgeProvenance}:points;
   } catch { return null; }
+}
+export function sampleOrderedEditorGeometry(anchors, sourceSegments = []) {
+  return sampleEditorGeometry(anchors, sourceSegments, true);
+}
+export function sampleOrderedEditorPoints(anchors) {
+  return sampleEditorGeometry(anchors, [], false);
 }
 
 export function inspectExteriorEditor(anchors) {

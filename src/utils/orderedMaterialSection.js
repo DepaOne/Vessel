@@ -3,7 +3,7 @@ import { offsetOrderedContour, OFFSET_SEGMENT_EPSILON } from './orderedContourOf
 import { analyzeOrderedContourIntersections } from './orderedContourIntersections';
 import { analyzeOrderedContourClearance } from './orderedContourClearance';
 
-const MAX_SECTION_POINTS = 5000;
+export const MAX_MATERIAL_SECTION_POINTS = 5000;
 const copy = p => ({ x: p.x, y: p.y });
 const equal = (a, b) => a.x === b.x && a.y === b.y;
 
@@ -56,7 +56,7 @@ export function constructOrderedMaterialSection(source, thickness, options = {})
   };
   if (!Array.isArray(source) || source.length < 3 || !Number.isFinite(thickness) || thickness <= 0 ||
       !options || typeof options !== 'object') return fail('invalid-input', 'invalid-request');
-  if (source.length > MAX_SECTION_POINTS) return fail('incomplete', 'section-point-budget-exceeded');
+  if (source.length > MAX_MATERIAL_SECTION_POINTS) return fail('incomplete', 'section-point-budget-exceeded');
   for (const p of source) {
     if (!p || !Number.isFinite(p.x) || !Number.isFinite(p.y)) {
       section.exterior.state = 'invalid'; return fail('invalid-exterior', 'non-finite-exterior');
