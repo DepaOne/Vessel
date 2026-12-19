@@ -288,7 +288,7 @@ independently reviewed increments:
 - 2C.1D.1b: continuous ordered-contour offset engine.
 - 2C.1D.1c: material section construction, closure and validation.
 - 2C.1D.1d: cavity classification, opening and spill semantics.
-- 2C.1D.1e: generalised volume integration and fill calculation.
+- 2C.1D.1e: geometric brim capacity and sublevel volume integration (implemented).
 - 2C.1D.1f: rendering, parameter and history integration.
 
 The authoritative exterior remains a continuous ordered contour. Height-ordered
@@ -304,12 +304,15 @@ material and cavity geometry exist. Spill height is the physical liquid escape
 threshold under gravity. Thickness is normal to the contour by default. Joining
 policy is determined explicitly by local geometry. Rim radius is deferred;
 capacity is unavailable until cavity construction/classification is resolved.
-All derived geometry stays separate from persisted source geometry.
+Stage 2C.1D.1e integrates the classified polygonal spill basin exactly for its
+piecewise-linear representation. Fill-height output is geometric sublevel volume
+only; lower-level fill connectivity and product-facing usable volume remain
+unresolved. All derived geometry stays separate from persisted source geometry.
 
 Do not introduce new modelling modes, manufacturing constraints or a general
-constraint solver as part of this work. 2C.1D.1a is implemented and adds
-measurements/contracts only; it does not change offset, capacity, rendering or
-UI behavior.
+constraint solver as part of this work. 2C.1D.1a and geometric capacity 1e are
+implemented. Capacity consumes only the validated material/cavity contracts;
+offset, classification, rendering and UI behavior are unchanged.
 
 See [the implementation and acceptance report](docs/STAGE_2C1C_ORDERED_EXTERIOR.md)
 for file responsibilities, supported cases, deliberate import restrictions,
