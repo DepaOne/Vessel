@@ -21,12 +21,14 @@ export function getCameraFraming(height, diameter, aspect, fov = 50) {
   return { radius, distance };
 }
 
-export function configureVesselCamera(camera, controls, { height, diameter, zoom = 1, savedView = null, preserveVisualScale = false }) {
+export function configureVesselCamera(camera, controls, { height, diameter, zoom = 1, savedView = null, preserveVisualScale = false, preserveDraftView = false }) {
   const framing = getCameraFraming(height, diameter, camera.aspect, camera.fov);
   const safeZoom = Math.max(0.1, zoom);
   let offset;
 
-  if (savedView && preserveVisualScale && savedView.dimensions && savedView.zoom === zoom) {
+  if (savedView && preserveDraftView && savedView.zoom === zoom) {
+    offset = new THREE.Vector3(...savedView.offset);
+  } else if (savedView && preserveVisualScale && savedView.dimensions && savedView.zoom === zoom) {
     const oldHeight = savedView.dimensions.height;
     const oldDiameter = savedView.dimensions.diameter;
     const oldRadius = Math.max(0.1, Math.hypot(oldHeight / 2, oldDiameter / 2));
@@ -49,8 +51,8 @@ export function configureVesselCamera(camera, controls, { height, diameter, zoom
   if (offset.lengthSq() === 0) offset.set(0, 0, framing.distance);
   controls.target.set(0, 0, 0);
   camera.up.set(0, 1, 0);
-  controls.minDistance = framing.radius * 1.05;
-  controls.maxDistance = framing.distance * 10;
+  controls.minDistance = preserveDraftView && savedView ? Math.min(offset.length(), framing.radius * 1.05) : framing.radius * 1.05;
+  controls.maxDistance = preserveDraftView && savedView ? Math.max(offset.length(), framing.distance * 10) : framing.distance * 10;
   offset.setLength(THREE.MathUtils.clamp(offset.length(), controls.minDistance, controls.maxDistance));
   camera.position.copy(offset);
   camera.near = Math.max(0.01, framing.radius / 1000);

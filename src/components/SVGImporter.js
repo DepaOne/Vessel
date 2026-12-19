@@ -1,194 +1,10 @@
+import { MAX_PROFILE_SOURCE_POINTS } from '../utils/profileLimits';
+import { normalizeExterior, validateExterior } from '../utils/orderedExternalProfile';
 import React, { useState, useRef } from 'react';
-import { tokenizePath, svgPathToPoints, normalizeProfile } from '../utils/svgProfile';
-
-// Safe-mode flag (toggle in DevTools or before load): localStorage.setItem('VESSEL_SAFE','1')
-const SAFE_MODE = typeof window !== 'undefined' && localStorage.getItem('VESSEL_SAFE') === '1';
-
-// Safeguard switches (toggle without deleting code)
-const ENFORCE_TIME_BUDGET = false;     // was true via default param
-const ENABLE_DEDUPE = true;
-const ENABLE_SIMPLIFY = true;
-const ENABLE_UNIFORM_RESAMPLE = true;
-
-// Bezier/arc sampling caps (relaxed)
-const MIN_CURVE_SAMPLES = SAFE_MODE ? 6 : 10;
-const MAX_CURVE_SAMPLES = SAFE_MODE ? 24 : 120;
-
-// Vertical resample caps (relaxed)
-const MAX_PROFILE_POINTS = SAFE_MODE ? 350 : 1200;
-const TARGET_PROFILE_POINTS = SAFE_MODE ? 240 : 720;
-
-function sampleQuadratic(x0, y0, x1, y1, x2, y2, samples) {
-    const out = [];
-    for (let s = 1; s <= samples; s++) {
-        const t = s / samples, mt = 1 - t;
-        out.push({
-            x: mt * mt * x0 + 2 * mt * t * x1 + t * t * x2,
-            y: mt * mt * y0 + 2 * mt * t * y1 + t * t * y2
-        });
-    }
-    return out;
-}
-
-function sampleCubic(x0, y0, x1, y1, x2, y2, x3, y3, samples) {
-    const out = [];
-    for (let s = 1; s <= samples; s++) {
-        const t = s / samples, mt = 1 - t;
-        out.push({
-            x: mt * mt * mt * x0 + 3 * mt * mt * t * x1 + 3 * mt * t * t * x2 + t * t * t * x3,
-            y: mt * mt * mt * y0 + 3 * mt * mt * t * y1 + 3 * mt * t * t * y2 + t * t * t * y3
-        });
-    }
-    return out;
-}
-
-function adaptiveQuadraticSamples(x0, y0, x1, y1, x2, y2) {
-    const chord = Math.hypot(x2 - x0, y2 - y0);
-    const ctrl = Math.hypot(x1 - x0, y1 - y0) + Math.hypot(x2 - x1, y2 - y1);
-    const complexity = Math.min(1, (ctrl - chord) / (chord + 1e-6));
-    return Math.round(MIN_CURVE_SAMPLES + complexity * (MAX_CURVE_SAMPLES - MIN_CURVE_SAMPLES));
-}
-
-function adaptiveCubicSamples(x0, y0, x1, y1, x2, y2, x3, y3) {
-    const chord = Math.hypot(x3 - x0, y3 - y0);
-    const ctrl = Math.hypot(x1 - x0, y1 - y0) +
-        Math.hypot(x2 - x1, y2 - y1) +
-        Math.hypot(x3 - x2, y3 - y2);
-    const complexity = Math.min(1, (ctrl - chord) / (chord + 1e-6));
-    return Math.round(MIN_CURVE_SAMPLES + complexity * (MAX_CURVE_SAMPLES - MIN_CURVE_SAMPLES));
-}
-
-// Arc helpers
-const degToRad = d => (d * Math.PI) / 180;
-
-function arcToCenterParam(x1, y1, x2, y2, fa, fs, rx, ry, phiRad) {
-    const cosPhi = Math.cos(phiRad), sinPhi = Math.sin(phiRad);
-    rx = Math.abs(rx); ry = Math.abs(ry);
-    if (rx === 0 || ry === 0) return { cx: NaN, cy: NaN, startAngle: 0, deltaAngle: 0, rx, ry, phiRad };
-
-    const dx = (x1 - x2) / 2, dy = (y1 - y2) / 2;
-    const x1p = cosPhi * dx + sinPhi * dy;
-    const y1p = -sinPhi * dx + cosPhi * dy;
-
-    let lambda = (x1p * x1p) / (rx * rx) + (y1p * y1p) / (ry * ry);
-    if (lambda > 1) { const s = Math.sqrt(lambda); rx *= s; ry *= s; }
-
-    const rx2 = rx * rx, ry2 = ry * ry, x1p2 = x1p * x1p, y1p2 = y1p * y1p;
-    const sign = (fa === fs) ? -1 : 1;
-    const num = rx2 * ry2 - rx2 * y1p2 - ry2 * x1p2;
-    const den = rx2 * y1p2 + ry2 * x1p2 || 1e-12;
-    const coef = sign * Math.sqrt(Math.max(0, num / den));
-    const cxp = coef * (rx * y1p) / (ry || 1e-12);
-    const cyp = coef * (-ry * x1p) / (rx || 1e-12);
-
-    const cx = cosPhi * cxp - sinPhi * cyp + (x1 + x2) / 2;
-    const cy = sinPhi * cxp + cosPhi * cyp + (y1 + y2) / 2;
-
-    const ux = (x1p - cxp) / rx, uy = (y1p - cyp) / ry;
-    const vx = (-x1p - cxp) / rx, vy = (-y1p - cyp) / ry;
-
-    const ang = (x, y) => Math.atan2(y, x);
-    let startAngle = ang(ux, uy);
-
-    const dot = ux * vx + uy * vy;
-    const m1 = Math.hypot(ux, uy), m2 = Math.hypot(vx, vy) || 1e-12;
-    let deltaAngle = Math.acos(Math.min(1, Math.max(-1, dot / (m1 * m2))));
-    const cross = ux * vy - uy * vx;
-    if (cross < 0) deltaAngle = -deltaAngle;
-    if (!fs && deltaAngle > 0) deltaAngle -= 2 * Math.PI;
-    if (fs && deltaAngle < 0) deltaAngle += 2 * Math.PI;
-
-    return { cx, cy, startAngle, deltaAngle, rx, ry, phiRad };
-}
-
-function adaptiveArcSamples(rx, ry, absDelta) {
-    const avgR = (Math.abs(rx) + Math.abs(ry)) / 2;
-    const estLen = avgR * absDelta;
-    // More points per unit length: decrease divisor (10 -> 6 or 5)
-    const n = Math.round(estLen / (SAFE_MODE ? 8 : 6)); // denser arcs
-    return Math.min(MAX_CURVE_SAMPLES, Math.max(MIN_CURVE_SAMPLES, n));
-}
-
-function sampleArcByCenter(cx, cy, rx, ry, phiRad, startAngle, deltaAngle, samples) {
-    const out = [];
-    const cosPhi = Math.cos(phiRad), sinPhi = Math.sin(phiRad);
-    for (let s = 1; s <= samples; s++) {
-        const t = startAngle + (s / samples) * deltaAngle;
-        const cosT = Math.cos(t), sinT = Math.sin(t);
-        out.push({
-            x: cx + rx * cosPhi * cosT - ry * sinPhi * sinT,
-            y: cy + rx * sinPhi * cosT + ry * cosPhi * sinT
-        });
-    }
-    return out;
-}
-
-// Utils
-function dedupeByDistance(points, eps = 0.01) {
-    const out = [];
-    for (let i = 0; i < points.length; i++) {
-        const p = points[i], prev = out[out.length - 1];
-        if (!prev || Math.hypot(p.x - prev.x, p.y - prev.y) > eps) out.push(p);
-    }
-    return out;
-}
-
-function collinearSimplify(points, tolerance = 0.05) {
-    if (points.length < 3) return points;
-    const out = [points[0]];
-    for (let i = 1; i < points.length - 1; i++) {
-        const a = out[out.length - 1], b = points[i], c = points[i + 1];
-        const area2 = Math.abs((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x));
-        if (area2 > tolerance) out.push(b);
-    }
-    out.push(points[points.length - 1]);
-    return out;
-}
-
-function decimateEven(points, target) {
-    const minTarget = Math.max(3, target); // ensure at least 3
-    if (points.length <= minTarget) return points;
-    const out = [];
-    for (let i = 0; i < minTarget; i++) {
-        const idx = Math.round((i / (minTarget - 1)) * (points.length - 1));
-        out.push(points[idx]);
-    }
-    return out;
-}
-
-function resampleUniformByY(points, target) {
-    if (!Array.isArray(points) || points.length < 2 || target < 2) return points;
-    const sorted = [...points].sort((a, b) => a.y - b.y);
-
-    const minY = sorted[0].y;
-    const maxY = sorted[sorted.length - 1].y;
-    if (!isFinite(minY) || !isFinite(maxY) || Math.abs(maxY - minY) < 1e-9) return sorted;
-
-    const out = [];
-    let j = 0;
-    for (let i = 0; i < target; i++) {
-        const y = minY + (i / (target - 1)) * (maxY - minY);
-
-        while (j < sorted.length - 2 && y > sorted[j + 1].y) j++;
-
-        const a = sorted[j];
-        const b = sorted[j + 1] || a;
-        const dy = b.y - a.y;
-
-        let x;
-        if (Math.abs(dy) < 1e-12) {
-            // same Y: take max radius at this Y
-            x = Math.max(a.x, b.x);
-        } else {
-            const t = (y - a.y) / dy;
-            x = a.x + t * (b.x - a.x);
-        }
-        out.push({ x: Math.max(0, x), y });
-    }
-    return out;
-}
+import { sampleOrderedSvgPath } from '../utils/orderedSvgProfile';
 
 const SVGImporter = ({ onProfileImported }) => {
+    const [importError, setImportError] = useState('');
     const [svgContent, setSvgContent] = useState('');
     const [rawPoints, setRawPoints] = useState([]);
     const [normalizedPoints, setNormalizedPoints] = useState([]);
@@ -207,12 +23,13 @@ const SVGImporter = ({ onProfileImported }) => {
         }
     };
 
-    const dlog = (msg) => console.debug(msg);
 
     const parseProfile = (svgText) => {
         try {
             const parser = new DOMParser();
             const svgDoc = parser.parseFromString(svgText, 'image/svg+xml');
+            if (svgDoc.querySelector('parsererror')) throw new Error('Malformed SVG document.');
+            if (svgDoc.querySelector('[transform]')) throw new Error('Apply SVG transforms before importing the exterior profile.');
 
             // Try to find different types of SVG elements
             let points = [];
@@ -224,8 +41,7 @@ const SVGImporter = ({ onProfileImported }) => {
                 paths.forEach((p, idx) => {
                     const d = p.getAttribute('d');
                     if (!d) return;
-                    const res = svgPathToPoints(d, SAFE_MODE ? 12 : 30);
-                    const pts = res.points || [];
+                    const pts = sampleOrderedSvgPath(d);
                     if (pts.length < 2) return;
 
                     const ys = pts.map(pt => pt.y);
@@ -236,14 +52,12 @@ const SVGImporter = ({ onProfileImported }) => {
                     // Prefer vertical span; tie-break by count
                     const score = yRange;
                     if (!best || score > best.score || (score === best.score && pts.length > best.points.length)) {
-                        best = { points: pts, idx, aborted: res.aborted, yRange, xRange, score };
+                        best = { points: pts, idx, yRange, xRange, score };
                     }
                 });
 
                 if (best) {
                     points = best.points;
-                    if (best.aborted) dlog(`[SVG] Parser aborted on best path #${best.idx}. Points=${points.length}`);
-                    dlog(`[SVG] Selected path #${best.idx} (yRange=${best.yRange.toFixed(2)}, xRange=${best.xRange.toFixed(2)}, n=${points.length})`);
                 }
             }
 
@@ -285,76 +99,23 @@ const SVGImporter = ({ onProfileImported }) => {
                 }
             }
 
+            if (!points || points.length === 0) throw new Error('No supported exterior path found in SVG.');
             if (points && points.length > 0) {
-                const raw = points.slice();
-
-                dlog(`[SVG] Pre-simplify: ${points.length}`);
-                if (ENABLE_DEDUPE) points = dedupeByDistance(points, 0.001); // was 0.01
-                if (ENABLE_SIMPLIFY) points = collinearSimplify(points, 0.005); // was 0.05
-
-                if (points.length < 3) {
-                    points = dedupeByDistance(raw, 0.0001);
-                }
-
-                if (points.length > MAX_PROFILE_POINTS) {
-                    dlog(`[SVG] Decimating ${points.length} -> ~${TARGET_PROFILE_POINTS}`);
-                    points = decimateEven(points, TARGET_PROFILE_POINTS);
-                }
-
-                // If still <3, pad a midpoint between endpoints
-                if (points.length < 3 && points.length >= 2) {
-                    const a = points[0], b = points[points.length - 1];
-                    const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
-                    points = [a, mid, b];
-                    dlog('[SVG] Padded midpoint to reach 3 points.');
-                }
-
-                dlog(`[SVG] Final count: ${points.length}`);
-
-                // STEP 1: Translate so first X point is at 0 (shift to center axis)
-                const minX = Math.min(...points.map(p => p.x));
-                points = points.map(point => ({
-                    x: point.x - minX,
-                    y: point.y
-                }));
-                console.log('Translated points (X starts at 0):', points);
-
-                // STEP 2: Flip if upside down
-                const firstY = points[0].y;
-                const lastY = points[points.length - 1].y;
-
-                if (firstY > lastY) {
-                    console.log('Flipping Y coordinates - pottery was upside down');
-                    const maxY = Math.max(...points.map(p => p.y));
-                    points = points.map(point => ({
-                        x: point.x,
-                        y: maxY - point.y // Flip Y coordinate
-                    }));
-                    console.log('Flipped points:', points);
-                }
-
-                // STEP 3: Translate Y to start at 0 (shift to bottom)
-                const minY = Math.min(...points.map(p => p.y));
-                points = points.map(point => ({
-                    x: point.x,
-                    y: point.y - minY // Shift Y so minimum Y becomes 0
-                }));
-                console.log('Final points (ready for vessel):', points);
-
-                // Optional uniform resample (switchable)
-                if (ENABLE_UNIFORM_RESAMPLE) {
-                    const desired = Math.min(TARGET_PROFILE_POINTS, MAX_PROFILE_POINTS);
-                    const uniform = resampleUniformByY(points, desired);
-                    dlog(`[SVG] Uniform Y resample: ${points.length} -> ${uniform.length}`);
-                    points = uniform;
-                }
+                // SVG is explicitly y-down; the initial endpoint defines the axis.
+                // Keep every sampled point in traversal order (no simplification).
+                points = normalizeExterior(points, 'svg', points[0].x);
+                if (points.length > MAX_PROFILE_SOURCE_POINTS) throw new Error('Imported profiles support up to 10,000 sampled points. No points have been removed.');
+                const validation = validateExterior(points);
+                if (!validation.valid) throw new Error(`Invalid exterior: ${validation.reason}`);
+                setImportError('');
 
                 // Update outputs
                 setRawPoints(points);
                 setNormalizedPoints(points);
-                onProfileImported(points);
+                onProfileImported(points, { sectionKind:'complete-exterior' });
             }
         } catch (error) {
+            setImportError(error.message);
             console.error('Error parsing SVG:', error);
         }
     };
@@ -408,6 +169,7 @@ const SVGImporter = ({ onProfileImported }) => {
 
     return (
         <div className="svg-importer">
+            {importError && <p role="alert">{importError}</p>}
             <input
                 type="file"
                 ref={fileInputRef}

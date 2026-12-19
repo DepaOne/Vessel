@@ -1,3 +1,4 @@
+import { validateExterior } from './orderedExternalProfile';
 /* global globalThis */
 import { deserializeProject, serializeProject } from './saveLoad';
 import { sampleEditorProfile, validateEditorModel } from './editableProfile';
@@ -37,8 +38,9 @@ export function identifyEditor(editor, previous = editor) {
 }
 function sourceFromState(state, legacy = false, previous) {
   if (!state.customProfile) return { kind: 'default' };
-  if (!state.editableProfile) return { kind: 'sampled', points: clone(state.customProfile) };
-  const source = { kind: 'bezier', editor: identifyEditor(state.editableProfile, previous?.editor || state.editableProfile) };
+  const semantics = state.sectionKind === 'complete-exterior' ? { sectionKind: state.sectionKind } : {};
+  if (!state.editableProfile) return { kind: 'sampled', ...semantics, points: clone(state.customProfile) };
+  const source = { kind: 'bezier', ...semantics, editor: identifyEditor(state.editableProfile, previous?.editor || state.editableProfile) };
   if (legacy) {
     source.legacySamples = clone(state.customProfile);
     source.display = 'legacy-samples';
@@ -48,12 +50,15 @@ function sourceFromState(state, legacy = false, previous) {
 }
 function validateSource(s) {
   if (!object(s) || !['default','sampled','bezier'].includes(s.kind)) fail('profile source');
-  keys(s, s.kind === 'default' ? ['kind'] : s.kind === 'sampled' ? ['kind','points'] : ['kind','editor','legacySamples','display','conflict']);
+  keys(s, s.kind === 'default' ? ['kind'] : s.kind === 'sampled' ? ['kind','points','sectionKind'] : ['kind','editor','legacySamples','display','conflict','sectionKind']);
+  if (s.sectionKind !== undefined && s.sectionKind !== 'complete-exterior') fail('profile interpretation');
+  if (s.sectionKind && (s.legacySamples || (s.kind === 'sampled' && !validateExterior(s.points).valid))) fail('complete exterior');
   if (s.kind === 'sampled' && !pointsValid(s.points)) fail('sampled profile');
   if (s.kind === 'sampled') s.points.forEach(p => keys(p,['x','y']));
   if (s.kind === 'bezier') {
-    if (!validateEditorModel(s.editor) || !sampleEditorProfile(s.editor.anchors)) fail('Bezier profile');
-    keys(s.editor, ['anchors','mirror','lockRight','segments']);
+    if (!validateEditorModel(s.editor) || !sampleEditorProfile(s.editor.anchors, s.sectionKind)) fail('Bezier profile');
+    keys(s.editor, ['anchors','mirror','lockRight','segments','sectionKind']);
+    if (s.editor.sectionKind !== s.sectionKind) fail('editor interpretation');
     if (typeof s.editor.mirror !== 'boolean' || typeof s.editor.lockRight !== 'boolean') fail('editor preferences');
     s.editor.anchors.forEach(a => { keys(a,['id','x','y','c1','c2']); for (const h of ['c1','c2']) if(a[h]) keys(a[h],['x','y']); });
     const ids = s.editor.anchors.map(a => a.id);
@@ -106,13 +111,16 @@ export function validateDocument(doc) {
 }
 export function documentToState(document) {
   validateDocument(document);
+  return stateFromValidatedDocument(document);
+}
+function stateFromValidatedDocument(document) {
   const placement = document.placements.find(p => p.id === document.workspace.activePlacementId);
   const d = document.designs[placement.designId], s = d.profile;
   const state = deserializeProject({ type:'vessel-project',version:6, name:document.name,
     dimensions:d.dimensions, material:d.material, ...document.workspace,
     profile:{ ...d.preferences, data:getDesignProfilePoints(s),
       editor:s.kind === 'bezier' ? s.editor : null } });
-  return { ...state, document };
+  return { ...state, sectionKind:s.sectionKind, document };
 }
 const editorCoordinates = editor => editor && ({ mirror:editor.mirror, lockRight:editor.lockRight, anchors:editor.anchors.map(({id, ...point}) => point) });
 
@@ -124,7 +132,7 @@ export function updateDocument(previous, state) {
   let source = sourceFromState(state, false, doc.designs[designId]?.profile);
   if (previous) {
     const before = documentToState(previous);
-    if (JSON.stringify(before.customProfile) === JSON.stringify(state.customProfile) && JSON.stringify(editorCoordinates(before.editableProfile)) === JSON.stringify(editorCoordinates(state.editableProfile))) source=doc.designs[designId].profile;
+    if (before.sectionKind === state.sectionKind && JSON.stringify(before.customProfile) === JSON.stringify(state.customProfile) && JSON.stringify(editorCoordinates(before.editableProfile)) === JSON.stringify(editorCoordinates(state.editableProfile))) source=doc.designs[designId].profile;
   }
   if (source.legacySamples) source.conflict = !profilesAgree(source.legacySamples, source.editor, state.height, state.diameter);
   doc.designs[designId] = { ...doc.designs[designId], id:designId, profile:source, dimensions:persisted.dimensions,
@@ -133,7 +141,7 @@ export function updateDocument(previous, state) {
   return validateDocument(doc);
 }
 export function readProject(json) {
-  if (json?.type === WARE_TYPE) { validateDocument(json); return { ...documentToState(clone(json)), requiresSaveAs:false }; }
+  if (json?.type === WARE_TYPE) { validateDocument(json); return { ...stateFromValidatedDocument(clone(json)), requiresSaveAs:false }; }
   if (json?.type !== 'vessel-project' || !Number.isInteger(json.version) || json.version < 1 || json.version > 6) fail('unsupported legacy format');
   for (const key of ['dimensions','profile','view','material','theme']) if (json[key] !== undefined && !object(json[key])) fail(`legacy ${key}`);
   const p=json.profile || {}, dims=json.dimensions || {};

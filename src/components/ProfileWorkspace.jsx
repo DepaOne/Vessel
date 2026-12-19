@@ -1,28 +1,41 @@
-import React, { useCallback, useMemo, useState } from 'react';
+import { exteriorBounds } from '../utils/orderedExternalProfile';
+import { getCustomProfileInterior } from '../utils/customProfileCapacity';
+import React, { useCallback, useMemo, useState, useRef, useLayoutEffect } from 'react';
 import ProfileEditor from './ProfileEditor';
 import Cylinder from './Cylinder';
 import { createEditorModel, sampleEditorProfile } from '../utils/editableProfile';
 import { getDiameterForProfileHeight } from '../utils/profileDimensions';
 import { getCustomProfileCapacityMl, getCustomProfileFillLine } from '../utils/customProfileCapacity';
 
-export default function ProfileWorkspace({ customProfile, editableProfile, mirror, lockRight, height, diameter,
+const PreviewCylinder = React.memo(Cylinder);
+
+export default function ProfileWorkspace({ customProfile, editableProfile, sectionKind, mirror, lockRight, height, diameter,
   thickness, rimRadius, fillLevel, showFillLine, onApply, onCancel, renderMode = 'wireframe', technicalGrainIntensity = 1, technicalGrainScale = 0.8, technicalStippleDensity = 4, technicalShadingStrength = 1, ...appearance }) {
   const [previewRenderMode, setPreviewRenderMode] = useState(renderMode);
-  const [initialModel] = useState(() => createEditorModel(customProfile, editableProfile, height, diameter, mirror, lockRight));
+  const [initialModel] = useState(() => createEditorModel(customProfile, editableProfile, height, diameter, mirror, lockRight, sectionKind));
   const [previewModel, setPreviewModel] = useState(initialModel);
   const onChange = useCallback(model => setPreviewModel(model), []);
-  const preview = useMemo(() => {
-    const points = sampleEditorProfile(previewModel.anchors);
+  const sampled = useMemo(() => sampleEditorProfile(previewModel.anchors, previewModel.sectionKind), [previewModel.anchors, previewModel.sectionKind]);
+  const candidate = useMemo(() => {
+    const points = sampled;
     if (!points) return null;
-    const previewDiameter = getDiameterForProfileHeight(points, height);
+    const complete = previewModel.sectionKind === 'complete-exterior';
+    const bounds = exteriorBounds(points);
+    const previewHeight = complete ? bounds.height : height;
+    const previewDiameter = complete ? bounds.diameter : getDiameterForProfileHeight(points, height);
+    const construction = getCustomProfileInterior(points, previewHeight, previewDiameter, thickness, rimRadius, previewModel.sectionKind);
     if (previewDiameter <= 0) return null;
     return {
-      points,
+      points, height:previewHeight, sectionKind:previewModel.sectionKind, reason:construction.reason, thickness, rimRadius,
       diameter: previewDiameter,
-      capacity: getCustomProfileCapacityMl(points, height, previewDiameter, thickness, rimRadius),
-      fillLine: showFillLine ? getCustomProfileFillLine(points, height, previewDiameter, thickness, fillLevel, rimRadius) : null
+      capacity: getCustomProfileCapacityMl(points, previewHeight, previewDiameter, thickness, rimRadius, previewModel.sectionKind),
+      fillLine: showFillLine ? getCustomProfileFillLine(points, previewHeight, previewDiameter, thickness, fillLevel, rimRadius, previewModel.sectionKind) : null
     };
-  }, [previewModel, height, thickness, rimRadius, fillLevel, showFillLine]);
+  }, [sampled, previewModel.sectionKind, height, thickness, rimRadius, fillLevel, showFillLine]);
+  const lastValidPreview = useRef(null);
+  useLayoutEffect(() => { if (candidate) lastValidPreview.current = candidate; }, [candidate]);
+  const preview = candidate || lastValidPreview.current;
+  const stale = !candidate && !!preview;
 
   return (
     <div className="profile-workspace">
@@ -39,13 +52,14 @@ export default function ProfileWorkspace({ customProfile, editableProfile, mirro
           </div>
         </header>
         <div className="preview-stage">
-          {preview ? <Cylinder {...appearance} renderMode={previewRenderMode} technicalGrainIntensity={technicalGrainIntensity} technicalGrainScale={technicalGrainScale} technicalStippleDensity={technicalStippleDensity} technicalShadingStrength={technicalShadingStrength} height={height} diameter={preview.diameter} thickness={thickness}
-            rimRadius={rimRadius} customProfile={preview.points} showFillLine={showFillLine} fillLine={preview.fillLine} />
+          {stale && <p className="preview-stale" role="status">Preview paused — showing the last valid exterior.</p>}
+          {preview ? <PreviewCylinder {...appearance} preserveDraftView renderMode={previewRenderMode} technicalGrainIntensity={technicalGrainIntensity} technicalGrainScale={technicalGrainScale} technicalStippleDensity={technicalStippleDensity} technicalShadingStrength={technicalShadingStrength} height={preview.height} sectionKind={preview.sectionKind} diameter={preview.diameter} thickness={preview.thickness}
+            rimRadius={preview.rimRadius} customProfile={preview.points} showFillLine={showFillLine} fillLine={preview.fillLine} />
             : <p className="preview-empty">Your vessel will appear here when the profile has width and height.</p>}
         </div>
         <footer className="preview-readout">
-          {preview ? <><span>{height.toFixed(1)} mm high × {preview.diameter.toFixed(1)} mm wide</span>
-            <span>{(preview.capacity * fillLevel / 100).toFixed(1)} mL at {fillLevel}% fill</span></> : <span>Waiting for a valid profile</span>}
+          {preview ? <><span>{stale ? 'Last valid preview: ' : ''}{preview.height.toFixed(1)} mm high × {preview.diameter.toFixed(1)} mm wide</span>
+            <span>{stale ? 'Measurements unavailable while the draft is invalid.' : preview.capacity === null ? `Exterior only — no validated material thickness or capacity. ${preview.reason}` : `${(preview.capacity * fillLevel / 100).toFixed(1)} mL at ${fillLevel}% fill`}</span></> : <span>Waiting for a valid profile</span>}
           <span>Drag to orbit · Scroll to zoom · Fit to recentre</span>
         </footer>
       </section>

@@ -1,3 +1,4 @@
+import { inspectExteriorEditor } from '../utils/orderedExternalProfile';
 import { editorLimitError } from '../utils/profileLimits';
 import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import { Bezier } from 'bezier-js';
@@ -61,22 +62,33 @@ export default function ProfileEditor({ onApply, onCancel, onChange, initialMode
     const initialFit = useRef(fitDrawing);
     useEffect(() => { initialFit.current(); }, []);
 
-    const model = useMemo(() => ({ anchors, mirror, lockRight }), [anchors, mirror, lockRight]);
+    const sourceChanged = useMemo(() => {
+        const original = initialModel?.anchors || [];
+        const samePoint = (a,b) => (!a && !b) || (!!a && !!b && a.x === b.x && a.y === b.y);
+        return original.length !== anchors.length || anchors.some((a,i) =>
+            !samePoint(a,original[i]) || !samePoint(a.c1,original[i].c1) || !samePoint(a.c2,original[i].c2));
+    }, [anchors, initialModel]);
+    const sectionKind = initialModel?.sectionKind || (sourceChanged && anchors[0]?.x === 0 ? 'complete-exterior' : undefined);
+    const model = useMemo(() => ({ ...initialModel, anchors, mirror, lockRight, ...(sectionKind ? {sectionKind} : {}) }), [initialModel, anchors, mirror, lockRight, sectionKind]);
     const latestModel = useRef(model);
     latestModel.current = model;
-    useEffect(() => {
-        let previous;
-        const publish = () => {
-            if (previous !== latestModel.current) {
-                previous = latestModel.current;
-                onChange?.(previous);
-            }
-        };
-        publish();
-        const timer = setInterval(publish, 120);
-        return () => clearInterval(timer);
+    const publishedModel = useRef(null);
+    const publishModel = useCallback(() => {
+        if (publishedModel.current !== latestModel.current) {
+            publishedModel.current = latestModel.current;
+            onChange?.(latestModel.current);
+        }
     }, [onChange]);
-    const validProfile = useMemo(() => sampleEditorProfile(anchors), [anchors]);
+    const inspected = useMemo(() => sectionKind ? inspectExteriorEditor(anchors) : {points:sampleEditorProfile(anchors)}, [anchors, sectionKind]);
+    const validProfile = inspected.points;
+    const valid = !!validProfile;
+    // Coalesce continuous drags, but publish validity transitions immediately.
+    useEffect(() => {
+        publishModel();
+        const timer = setInterval(publishModel, 120);
+        return () => clearInterval(timer);
+    }, [publishModel]);
+    useEffect(() => { publishModel(); }, [valid, publishModel]);
 
     // Keybindings: Space (pan), Delete, Undo/Redo
     useEffect(() => {
@@ -142,7 +154,7 @@ export default function ProfileEditor({ onApply, onCancel, onChange, initialMode
         if (tool !== 'draw') { setSelectedIdx(null); return; }
 
         // Click begins a new anchor. If user drags, we’ll create a curve (Illustrator-style).
-        const nx = lockRight ? Math.max(0, mx) : mx;
+        const nx = anchors.length === 0 ? 0 : lockRight ? Math.max(0, mx) : mx;
         pushHistory(anchors);
         setAnchors([...anchors, { x: nx, y: my }]);
         setSelectedIdx(anchors.length);
@@ -227,7 +239,7 @@ export default function ProfileEditor({ onApply, onCancel, onChange, initialMode
                 const next = prev.slice();
                 const n = { ...next[drag.i] };
                 if (drag.type === 'anchor') {
-                    n.x = lockRight ? Math.max(0, loc.x) : loc.x;
+                    n.x = drag.i === 0 && (sectionKind || prev[0].x === 0) ? 0 : lockRight ? Math.max(0, loc.x) : loc.x;
                     const dx = n.x - prev[drag.i].x, dy = loc.y - n.y;
                     n.y = loc.y;
                     if (n.c1) n.c1 = { x: n.c1.x + dx, y: n.c1.y + dy };
@@ -253,7 +265,7 @@ export default function ProfileEditor({ onApply, onCancel, onChange, initialMode
             window.removeEventListener('mousemove', onMove);
             window.removeEventListener('mouseup', onUp);
         };
-    }, [drag, viewBox, lockRight]);
+    }, [drag, viewBox, lockRight, sectionKind]);
 
     // Nearest segment (cubic if a.c2 && b.c1, else line)
     function findNearestSegment(mx, my, pts) {
@@ -410,7 +422,6 @@ export default function ProfileEditor({ onApply, onCancel, onChange, initialMode
                     <button onClick={onCancel}>Cancel</button>
                     <button className="apply-profile" onClick={onDone} disabled={!validProfile}>Apply profile</button>
                 </div>
-            {!validProfile && <p className="editor-validation" role="status">{editorLimitError(anchors) || 'Add a profile with both width and height to preview and apply.'}</p>}
 
             </div>
             <section className="drawing-pane" aria-label="Profile drawing">
@@ -471,9 +482,11 @@ export default function ProfileEditor({ onApply, onCancel, onChange, initialMode
                     </g>
                 ))}
             </svg>
-            <p className="editor-hint">
-                {{ select: 'Drag points or handles to reshape.', draw: 'Click to add a point; drag to create a curve.', insert: 'Click near a segment to insert a point.', pan: 'Drag the canvas to move around.' }[tool]}
-                {' '}Scroll to zoom · Space + drag to pan
+            <p className={`editor-hint${!validProfile ? ' editor-validation' : ''}`} role={!validProfile ? 'status' : undefined}>
+                {!validProfile ? editorLimitError(anchors) || (inspected.validation ? `Invalid exterior: ${inspected.validation.reason.replace(/_/g, ' ')}. Your draft is retained; adjust the curve or cancel.` : 'Add a profile with both width and height to preview and apply.') : <>
+                    {{ select: 'Drag points or handles to reshape.', draw: 'Click to add a point; drag to create a curve.', insert: 'Click near a segment to insert a point.', pan: 'Drag the canvas to move around.' }[tool]}
+                    {' '}Scroll to zoom · Space + drag to pan
+                </>}
             </p>
             </section>
             {preview}

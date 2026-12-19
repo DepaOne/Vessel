@@ -23,18 +23,36 @@ export function resolveParameterEdit(current, intention, profilePoints) {
   const dimensions = { ...current.dimensions };
   let preferences = current.preferences;
   const { height, diameter, volume, thickness, rimRadius, fillLevel } = current.dimensions;
+  const sectionKind = current.profile?.sectionKind;
   const custom = profilePoints !== null;
-  const customVolume = (h, d) => Math.max(1, getFilledVolumeMl(
-    getCustomProfileCapacityMl(profilePoints, h, d, thickness, rimRadius), fillLevel
-  ));
+  const customVolume = (h, d) => {
+    const capacity = getCustomProfileCapacityMl(profilePoints, h, d, thickness, rimRadius, sectionKind);
+    return capacity === null ? volume : Math.max(1, getFilledVolumeMl(capacity, fillLevel));
+  };
 
   const scaleForTarget = (targetVolume, wall = thickness, rim = rimRadius, fill = fillLevel) => {
     const capacity = getCapacityForUsableVolumeMl(targetVolume, fill);
     return custom
-      ? getDimensionsForCustomProfileCapacity(capacity, profilePoints, height, diameter, wall, rim)
+      ? getDimensionsForCustomProfileCapacity(capacity, profilePoints, height, diameter, wall, rim, sectionKind)
       : getDimensionsForCapacity(capacity, height, diameter, wall, rim);
   };
 
+  // Unsupported cavity: keep the target as an intention, permit construction
+  // repairs, but never run a capacity solver on missing geometry.
+  if (sectionKind === 'complete-exterior') {
+    const capacity = getCustomProfileCapacityMl(profilePoints,height,diameter,thickness,rimRadius,sectionKind);
+    const proposedWall = parameter === 'wallThickness' ? value : thickness;
+    const proposedRim = parameter === 'rimRadius' ? value : rimRadius;
+    const proposed = getCustomProfileCapacityMl(profilePoints,height,diameter,proposedWall,proposedRim,sectionKind);
+    if (capacity === null || proposed === null) {
+      if (parameter === 'targetUsableVolume' || parameter === 'fillPercentage') throw new Error('Capacity unavailable: resolve the interior limitation before using capacity-dependent controls.');
+      if (parameter === 'wallThickness' || parameter === 'rimRadius') {
+        dimensions.thickness=proposedWall; dimensions.rimRadius=proposedRim;
+        if(proposed !== null) dimensions.volume=Math.max(1,getFilledVolumeMl(proposed,fillLevel));
+        return {dimensions,preferences};
+      }
+    }
+  }
   switch (parameter) {
     case 'height':
       if (custom) {

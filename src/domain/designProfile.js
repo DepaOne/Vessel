@@ -6,7 +6,7 @@ export function getDesignProfilePoints(source) {
   switch (source.kind) {
     case 'default': return null;
     case 'sampled': return source.points;
-    case 'bezier': return source.legacySamples || sampleEditorProfile(source.editor.anchors);
+    case 'bezier': return source.legacySamples || sampleEditorProfile(source.editor.anchors, source.sectionKind);
     default: throw new Error('Unsupported profile source');
   }
 }

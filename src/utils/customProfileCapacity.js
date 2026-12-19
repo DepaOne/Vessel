@@ -1,10 +1,11 @@
+import { deriveOrderedVessel } from './orderedVesselGeometry';
 import { getProfileBounds, scaleProfilePoints } from './profileDimensions';
 import { getFillLineForProfile } from './revolvedProfileVolume';
 
 const roundDimension = value => Number(value.toFixed(2));
 const RIM_SEGMENTS = 24;
 
-function getOuterRadiusProfile(profile, height, diameter, topY = height) {
+function getLegacyOuterRadiusProfile(profile, height, diameter, topY = height) {
     const bounds = getProfileBounds(profile);
     if (bounds.width <= 0 || bounds.height <= 0) return [];
 
@@ -132,7 +133,8 @@ function createRimProfiles(outerShoulder, wallThickness, rimRadius, innerOffsetP
     return { rimProfile, innerRimProfile };
 }
 
-export function getCustomProfileInterior(profile, height, diameter, thickness, rimRadius = 0) {
+export function getCustomProfileInterior(profile, height, diameter, thickness, rimRadius = 0, sectionKind) {
+    if (sectionKind === 'complete-exterior') return deriveOrderedVessel(profile, height, diameter, thickness, rimRadius);
     if (height <= 0) return { outerProfile: [], innerProfile: [], latheProfile: [] };
 
     const wallThickness = Math.max(0, thickness);
@@ -142,7 +144,7 @@ export function getCustomProfileInterior(profile, height, diameter, thickness, r
         Math.max(0, height - floorY - 0.01)
     );
     const shoulderY = height - actualRimRadius;
-    const outerProfile = getOuterRadiusProfile(profile, height, diameter, shoulderY);
+    const outerProfile = getLegacyOuterRadiusProfile(profile, height, diameter, shoulderY);
     if (outerProfile.length < 2) return { outerProfile: [], innerProfile: [], latheProfile: [] };
 
     const outerShoulder = outerProfile[outerProfile.length - 1];
@@ -190,12 +192,14 @@ export function getCustomProfileInterior(profile, height, diameter, thickness, r
     return { outerProfile, innerProfile, latheProfile };
 }
 
-export function createCustomCupLatheProfile(profile, height, diameter, thickness, rimRadius = 0) {
-    return getCustomProfileInterior(profile, height, diameter, thickness, rimRadius).latheProfile;
+export function createCustomCupLatheProfile(profile, height, diameter, thickness, rimRadius = 0, sectionKind) {
+    return getCustomProfileInterior(profile, height, diameter, thickness, rimRadius, sectionKind).latheProfile;
 }
 
-export function getCustomProfileCapacityMl(profile, height, diameter, thickness, rimRadius = 0) {
-    const { innerProfile } = getCustomProfileInterior(profile, height, diameter, thickness, rimRadius);
+export function getCustomProfileCapacityMl(profile, height, diameter, thickness, rimRadius = 0, sectionKind) {
+    const geometry = getCustomProfileInterior(profile, height, diameter, thickness, rimRadius, sectionKind);
+    if (geometry.status && geometry.status !== 'valid') return null;
+    const { innerProfile } = geometry;
     let volumeMm3 = 0;
 
     for (let i = 1; i < innerProfile.length; i++) {
@@ -212,12 +216,14 @@ export function getCustomProfileCapacityMl(profile, height, diameter, thickness,
     return volumeMm3 / 1000;
 }
 
-export function getCustomProfileFillLine(profile, height, diameter, thickness, fillLevel, rimRadius = 0) {
-    const { innerProfile } = getCustomProfileInterior(profile, height, diameter, thickness, rimRadius);
+export function getCustomProfileFillLine(profile, height, diameter, thickness, fillLevel, rimRadius = 0, sectionKind) {
+    const geometry = getCustomProfileInterior(profile, height, diameter, thickness, rimRadius, sectionKind);
+    if (geometry.status && geometry.status !== 'valid') return null;
+    const { innerProfile } = geometry;
     return getFillLineForProfile(innerProfile, fillLevel);
 }
 
-export function getDimensionsForCustomProfileCapacity(volumeMl, profile, height, diameter, thickness, rimRadius = 0) {
+export function getDimensionsForCustomProfileCapacity(volumeMl, profile, height, diameter, thickness, rimRadius = 0, sectionKind) {
     const bounds = getProfileBounds(profile);
     if (bounds.width <= 0 || bounds.height <= 0 || volumeMl <= 0) {
         return { height, diameter };
@@ -228,12 +234,17 @@ export function getDimensionsForCustomProfileCapacity(volumeMl, profile, height,
         height * scale,
         diameter * scale,
         thickness,
-        rimRadius
+        rimRadius, sectionKind
     );
 
+    if (sectionKind === 'complete-exterior' && capacityAtScale(1) === null) throw new Error('Capacity unavailable for this exterior and construction.');
     let low = 0;
     let high = 1;
-    while (capacityAtScale(high) < volumeMl) high *= 2;
+    let attempts = 0;
+    while (capacityAtScale(high) < volumeMl) {
+        if (++attempts > 60) throw new Error('Capacity solver could not bracket the target.');
+        high *= 2;
+    }
 
     for (let i = 0; i < 60; i++) {
         const middle = (low + high) / 2;
@@ -242,8 +253,10 @@ export function getDimensionsForCustomProfileCapacity(volumeMl, profile, height,
     }
 
     const scale = (low + high) / 2;
-    return {
+    const result = {
         height: roundDimension(height * scale),
         diameter: roundDimension(diameter * scale)
     };
+    if (sectionKind === 'complete-exterior' && getCustomProfileCapacityMl(profile, result.height, result.diameter, thickness, rimRadius, sectionKind) === null) throw new Error('Capacity solve produced an unsupported interior.');
+    return result;
 }

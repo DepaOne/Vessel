@@ -1,3 +1,5 @@
+import { exteriorBounds, validateExterior } from './utils/orderedExternalProfile';
+import { getCustomProfileInterior } from './utils/customProfileCapacity';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import './styles/theme.css';
 import './App.css';
@@ -62,6 +64,8 @@ function App() {
   const [roughness, setRoughness] = useState(0.00);
   const [editableProfile, setEditableProfile] = useState(null);
   const [isEditing, setIsEditing] = useState(false);
+  const [sectionKind, setSectionKind] = useState(undefined);
+  const [geometryError, setGeometryError] = useState('');
   const [customProfile, setCustomProfile] = useState(null); // expect { type:'svg-path', d: '...' }
   const [opacity, setOpacity] = useState(0.8);
   const [metalness, setMetalness] = useState(0.1);
@@ -104,6 +108,7 @@ function App() {
   const applyDesignSnapshot = (design) => {
     replaceActiveDesignSnapshot(design);
     setCustomProfile(design.profile.kind === 'default' ? null : getDesignProfilePoints(design.profile));
+    setSectionKind(design.profile.sectionKind);
     setEditableProfile(design.profile.kind === 'bezier' ? design.profile.editor : null);
     setHeight(design.dimensions.height);
     setDiameter(design.dimensions.diameter);
@@ -128,7 +133,7 @@ function App() {
   // Save to file
   const getProject = useCallback(() => {
     documentRef.current = updateDocument(documentRef.current, {
-      customProfile, editableProfile,
+      customProfile, editableProfile, sectionKind,
       mirror, lockRight, preserveProfileProportions,
       volume, height, diameter, thickness, fillLevel, rimRadius,
       activeView, zoom, renderMode, showFillLine, showDimensions, viewport,
@@ -137,7 +142,7 @@ function App() {
     });
     return documentRef.current;
   }, [
-    customProfile, editableProfile, mirror, lockRight, preserveProfileProportions,
+    customProfile, editableProfile, sectionKind, mirror, lockRight, preserveProfileProportions,
     volume, height, diameter, thickness, fillLevel, rimRadius,
     activeView, zoom, renderMode, showFillLine, showDimensions, viewport,
     opacity, metalness, materialRoughness, flatShading,
@@ -148,6 +153,7 @@ function App() {
     documentRef.current = patch.document;
     // Apply to state
     setCustomProfile(patch.customProfile);
+    setSectionKind(patch.sectionKind);
     setEditableProfile(patch.editableProfile);
     setIsEditing(false);
     setMirror(patch.mirror);
@@ -206,51 +212,54 @@ function App() {
   // Keep the existing React state/view bridge for Step 2A. Document identity is
   // established once; individual adjustments neither clone nor derive the file.
   const applyParameterEdit = (parameter, value) => {
-    const directBefore = transactionRef.current ? null : currentDesignSnapshot();
-    const document = documentRef.current || getProject();
-    const placement = document.placements.find(p => p.id === document.workspace.activePlacementId);
-    const current = {
-      id: placement.designId,
-      dimensions: { volume, height, diameter, thickness, rimRadius, fillLevel, volumeMode: 'usable' },
-      preferences: { mirror, lockRight, preserveProfileProportions }
-    };
-    const next = resolveParameterEdit(current, {
-      type: 'set-parameter', designId: current.id, parameter, value
-    }, customProfile);
-    setHeight(next.dimensions.height);
-    setDiameter(next.dimensions.diameter);
-    setVolume(next.dimensions.volume);
-    setThickness(next.dimensions.thickness);
-    setRimRadius(next.dimensions.rimRadius);
-    setFillLevel(next.dimensions.fillLevel);
-    setPreserveProfileProportions(next.preferences.preserveProfileProportions);
+    try {
+      const directBefore = transactionRef.current ? null : currentDesignSnapshot();
+      const document = documentRef.current || getProject();
+      const placement = document.placements.find(p => p.id === document.workspace.activePlacementId);
+      const current = {
+        id: placement.designId,
+        dimensions: { volume, height, diameter, thickness, rimRadius, fillLevel, volumeMode: 'usable' },
+        preferences: { mirror, lockRight, preserveProfileProportions },
+        profile: {sectionKind}
+      };
+      const next = resolveParameterEdit(current, {
+        type: 'set-parameter', designId: current.id, parameter, value
+      }, customProfile);
+      const afterDocument = updateDocument(documentRef.current, {
+        customProfile, editableProfile, sectionKind,
+        mirror, lockRight, preserveProfileProportions: next.preferences.preserveProfileProportions,
+        volume: next.dimensions.volume,
+        height: next.dimensions.height,
+        diameter: next.dimensions.diameter,
+        thickness: next.dimensions.thickness,
+        fillLevel: next.dimensions.fillLevel,
+        rimRadius: next.dimensions.rimRadius,
+        activeView, zoom, renderMode, showFillLine, showDimensions, viewport,
+        opacity, metalness, materialRoughness, flatShading,
+        strokeColor, pathStrokeColor,
+      });
+      documentRef.current = afterDocument;
+      setHeight(next.dimensions.height);
+      setDiameter(next.dimensions.diameter);
+      setVolume(next.dimensions.volume);
+      setThickness(next.dimensions.thickness);
+      setRimRadius(next.dimensions.rimRadius);
+      setFillLevel(next.dimensions.fillLevel);
+      setPreserveProfileProportions(next.preferences.preserveProfileProportions);
 
-    const afterDocument = updateDocument(documentRef.current, {
-      customProfile, editableProfile,
-      mirror, lockRight, preserveProfileProportions,
-      volume: next.dimensions.volume,
-      height: next.dimensions.height,
-      diameter: next.dimensions.diameter,
-      thickness: next.dimensions.thickness,
-      fillLevel: next.dimensions.fillLevel,
-      rimRadius: next.dimensions.rimRadius,
-      activeView, zoom, renderMode, showFillLine, showDimensions, viewport,
-      opacity, metalness, materialRoughness, flatShading,
-      strokeColor, pathStrokeColor,
-    });
-    documentRef.current = afterDocument;
-
-    if (!transactionRef.current && directBefore) {
-      const afterDesign = afterDocument.designs[activeDesignId()];
-      if (afterDesign) {
-        const labels = {
-          height: 'Change height', diameter: 'Change diameter', targetUsableVolume: 'Change usable volume',
-          wallThickness: 'Change wall thickness', rimRadius: 'Change rim roundness',
-          fillPercentage: 'Change fill percentage', preserveProfileProportions: 'Change proportion lock'
-        };
-        setHistoryAndRef(pushDesignEdit(historyRef.current, activeDesignId(), directBefore, afterDesign, labels[parameter] || 'Change design'));
+      if (!transactionRef.current && directBefore) {
+        const afterDesign = afterDocument.designs[activeDesignId()];
+        if (afterDesign) {
+          const labels = {
+            height: 'Change height', diameter: 'Change diameter', targetUsableVolume: 'Change usable volume',
+            wallThickness: 'Change wall thickness', rimRadius: 'Change rim roundness',
+            fillPercentage: 'Change fill percentage', preserveProfileProportions: 'Change proportion lock'
+          };
+          setHistoryAndRef(pushDesignEdit(historyRef.current, activeDesignId(), directBefore, afterDesign, labels[parameter] || 'Change design'));
+        }
       }
-    }
+      setGeometryError('');
+    } catch (error) { setGeometryError(error.message); }
   };
 
   const updateDiameterFromHeight = value => applyParameterEdit('height', value);
@@ -301,6 +310,7 @@ function App() {
     const targetCapacity = getCapacityForUsableVolumeMl(volume, fillLevel);
     const dimensions = getDimensionsForCapacity(targetCapacity, height, diameter, thickness, rimRadius);
     setCustomProfile(null);
+    setSectionKind(undefined);
     setEditableProfile(null);
     setHeight(dimensions.height);
     setDiameter(dimensions.diameter);
@@ -396,69 +406,51 @@ function App() {
   }, [customProfile]);
 
   // Also, let's make sure the handleProfileImported doesn't get recreated on every render:
-  const handleProfileImported = useCallback((points) => {
+  const handleProfileImported = useCallback((points, metadata = {}) => {
+    const importedKind = metadata.sectionKind;
+    if (importedKind && !validateExterior(points).valid) throw new Error('Invalid external profile.');
     const before = currentDesignSnapshot();
-    console.log('App.js - Profile imported:', points);
+    const nextDiameter = getDiameterForProfileHeight(points, height) || diameter;
+    const capacity = getCustomProfileCapacityMl(points, height, nextDiameter, thickness, rimRadius, importedKind);
+    const nextVolume = capacity === null ? volume : Math.max(1, getFilledVolumeMl(capacity, fillLevel));
+    // Validate and commit before replacing any current working state.
+    commitDirectDesignChange(before, 'Import profile', {
+      customProfile: points, editableProfile: null, sectionKind: importedKind,
+      mirror, lockRight, preserveProfileProportions,
+      volume: nextVolume, height, diameter: nextDiameter,
+      thickness, fillLevel, rimRadius,
+      activeView, zoom, renderMode, showFillLine, showDimensions, viewport,
+      opacity, metalness, materialRoughness, flatShading,
+      strokeColor, pathStrokeColor
+    });
+    setSectionKind(importedKind);
     setCustomProfile(points);
     setEditableProfile(null);
-    let nextHeight = height;
-    let nextDiameter = diameter;
-    const profileDiameter = getDiameterForProfileHeight(points, height);
-    if (profileDiameter > 0) {
-      nextDiameter = profileDiameter;
-      setDiameter(profileDiameter);
-      const capacity = getCustomProfileCapacityMl(points, height, profileDiameter, thickness, rimRadius);
-      const nextVolume = Math.max(1, getFilledVolumeMl(capacity, fillLevel));
-      setVolume(nextVolume);
-      commitDirectDesignChange(before, 'Import profile', {
-        customProfile: points, editableProfile: null,
-        mirror, lockRight, preserveProfileProportions,
-        volume: nextVolume, height: nextHeight, diameter: nextDiameter,
-        thickness, fillLevel, rimRadius,
-        activeView, zoom, renderMode, showFillLine, showDimensions, viewport,
-        opacity, metalness, materialRoughness, flatShading,
-        strokeColor, pathStrokeColor
-      });
-    } else {
-      commitDirectDesignChange(before, 'Import profile', {
-        customProfile: points, editableProfile: null,
-        mirror, lockRight, preserveProfileProportions,
-        volume, height: nextHeight, diameter: nextDiameter,
-        thickness, fillLevel, rimRadius,
-        activeView, zoom, renderMode, showFillLine, showDimensions, viewport,
-        opacity, metalness, materialRoughness, flatShading,
-        strokeColor, pathStrokeColor
-      });
-    }
-    console.log('App.js - customProfile state set to:', points);
-  }, [height, diameter, thickness, fillLevel, rimRadius, mirror, lockRight, preserveProfileProportions, activeView, zoom, renderMode, showFillLine, showDimensions, viewport, opacity, metalness, materialRoughness, flatShading, strokeColor, pathStrokeColor]);
+    setDiameter(nextDiameter);
+    setVolume(nextVolume);
+    setGeometryError('');
+  }, [height, diameter, volume, thickness, fillLevel, rimRadius, mirror, lockRight, preserveProfileProportions, activeView, zoom, renderMode, showFillLine, showDimensions, viewport, opacity, metalness, materialRoughness, flatShading, strokeColor, pathStrokeColor]);
 
   const handleProfileFromEditor = useCallback((pathData, model) => {
     const { svgPathToPoints, normalizeProfile } = require('./utils/svgProfile');
-    const { points } = svgPathToPoints(pathData);
-    const norm = model ? sampleEditorProfile(model.anchors) : normalizeProfile(points);
+    const norm = model ? sampleEditorProfile(model.anchors, model.sectionKind) : normalizeProfile(svgPathToPoints(pathData).points);
     if (!norm || norm.length < 2) return;
     const before = transactionRef.current?.before || currentDesignSnapshot();
     const nextEditable = model ? identifyEditor(model, editableProfile) : null;
-    if (model) { setMirror(model.mirror); setLockRight(model.lockRight); }
-    setEditableProfile(nextEditable);
-    setCustomProfile(norm);
-    let nextHeight = height;
+
+    const nextKind = model?.sectionKind;
+    const bounds = exteriorBounds(norm);
+    let nextHeight = nextKind ? bounds.height : height;
     let nextDiameter = diameter;
     let nextVolume = volume;
-    const profileDiameter = getDiameterForProfileHeight(norm, height);
+    const profileDiameter = nextKind ? bounds.diameter : getDiameterForProfileHeight(norm, height);
     if (profileDiameter > 0) {
       nextDiameter = profileDiameter;
-      setDiameter(profileDiameter);
-      const capacity = getCustomProfileCapacityMl(norm, height, profileDiameter, thickness, rimRadius);
-      nextVolume = Math.max(1, getFilledVolumeMl(capacity, fillLevel));
-      setVolume(nextVolume);
+      const capacity = getCustomProfileCapacityMl(norm, nextHeight, profileDiameter, thickness, rimRadius, nextKind);
+      nextVolume = capacity === null ? volume : Math.max(1, getFilledVolumeMl(capacity, fillLevel));
     }
-    setIsEditing(false);
-    setActiveView('3D');
-
     const nextDocument = updateDocument(documentRef.current, {
-      customProfile: norm, editableProfile: nextEditable,
+      customProfile: norm, editableProfile: nextEditable, sectionKind:nextKind,
       mirror: model?.mirror ?? mirror, lockRight: model?.lockRight ?? lockRight,
       preserveProfileProportions,
       volume: nextVolume, height: nextHeight, diameter: nextDiameter,
@@ -468,6 +460,12 @@ function App() {
       strokeColor, pathStrokeColor
     });
     documentRef.current = nextDocument;
+    setSectionKind(nextKind);
+    setCustomProfile(norm);
+    setEditableProfile(nextEditable);
+    setHeight(nextHeight); setDiameter(nextDiameter); setVolume(nextVolume);
+    if (model) { setMirror(model.mirror); setLockRight(model.lockRight); }
+    setIsEditing(false); setActiveView('3D');
     const designId = activeDesignId();
     const after = designId ? nextDocument.designs[designId] : null;
     if (before && after) {
@@ -480,19 +478,20 @@ function App() {
     }
   }, [height, diameter, volume, thickness, fillLevel, rimRadius, editableProfile, mirror, lockRight, preserveProfileProportions, activeView, zoom, renderMode, showFillLine, showDimensions, viewport, opacity, metalness, materialRoughness, flatShading, strokeColor, pathStrokeColor]);
 
+  const construction = customProfile && sectionKind ? getCustomProfileInterior(customProfile, height, diameter, thickness, rimRadius, sectionKind) : null;
   const calculatedCapacity = customProfile
-    ? getCustomProfileCapacityMl(customProfile, height, diameter, thickness, rimRadius)
+    ? getCustomProfileCapacityMl(customProfile, height, diameter, thickness, rimRadius, sectionKind)
     : getInternalCapacityMl(height, diameter, thickness, rimRadius);
   const fillLine = showFillLine
     ? customProfile
-      ? getCustomProfileFillLine(customProfile, height, diameter, thickness, fillLevel, rimRadius)
+      ? getCustomProfileFillLine(customProfile, height, diameter, thickness, fillLevel, rimRadius, sectionKind)
       : getDefaultCupFillLine(height, diameter, thickness, rimRadius, fillLevel)
     : null;
 
   return (
     <div className="App">
       {isEditing ? (
-        <ProfileWorkspace customProfile={customProfile} editableProfile={editableProfile}
+        <ProfileWorkspace customProfile={customProfile} sectionKind={sectionKind} editableProfile={editableProfile}
           mirror={mirror} lockRight={lockRight} height={height} diameter={diameter}
           thickness={thickness} rimRadius={rimRadius} fillLevel={fillLevel}
           strokeColor={strokeColor} zoom={zoom} renderMode={renderMode} technicalGrainIntensity={technicalGrainIntensity} technicalGrainScale={technicalGrainScale} technicalStippleDensity={technicalStippleDensity} technicalShadingStrength={technicalShadingStrength} showFillLine={showFillLine} showDimensions={showDimensions} onDimensionsChange={setShowDimensions}
@@ -502,6 +501,7 @@ function App() {
       ) : null}
       <div className="container" hidden={isEditing} style={isEditing ? { display: 'none' } : undefined}>
         <div className="visualization-container">
+          {construction?.status === 'unsupported-interior' && <p className="geometry-notice" role="status">Exterior only · material thickness and capacity are not validated.</p>}
           {isEditing ? null : activeView === '2D' ? (
             <div className="svg-container">
               <div className="camera-controls svg-camera-controls" role="group" aria-label="2D view controls">
@@ -519,7 +519,7 @@ function App() {
                 strokeWidth={thickness}
                 strokeColor={strokeColor}
                 rimRadius={rimRadius}
-                customProfile={customProfile}
+                customProfile={customProfile} sectionKind={sectionKind}
                 fillLine={fillLine}
                 showFillLine={showFillLine}
                 zoom={zoom}
@@ -543,7 +543,7 @@ function App() {
                 showFillLine={showFillLine} showDimensions={showDimensions} onDimensionsChange={setShowDimensions}
                 fillLine={fillLine}
                 roughness={roughness}
-                customProfile={customProfile}
+                customProfile={customProfile} sectionKind={sectionKind}
                 opacity={opacity}
                 metalness={metalness}
                 materialRoughness={materialRoughness}
@@ -586,6 +586,7 @@ function App() {
             </section>
             <section className="inspector-section" aria-labelledby="section-capacity">
               <h2 id="section-capacity">Capacity</h2>
+              {geometryError && <p role="alert">{geometryError}</p>}
               <SliderWithInput
                 id="volume"
                 label="Usable volume (mL)"
@@ -597,9 +598,9 @@ function App() {
               onInteractionEnd={commitParameterTransaction}
               />
               <div className="capacity-readout">
-                Calculated capacity: {calculatedCapacity.toFixed(1)} mL
+                {calculatedCapacity === null ? `Exterior only — no validated material thickness. Capacity unavailable: ${construction?.reason}` : `Calculated capacity: ${calculatedCapacity.toFixed(1)} mL`}
                 <br />
-                At {fillLevel}% fill: {getFilledVolumeMl(calculatedCapacity, fillLevel).toFixed(1)} mL
+                {calculatedCapacity !== null && <>At {fillLevel}% fill: {getFilledVolumeMl(calculatedCapacity, fillLevel).toFixed(1)} mL</>}
               </div>
               <SliderWithInput
                 id="fillLevel"

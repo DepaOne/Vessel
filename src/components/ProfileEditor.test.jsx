@@ -41,3 +41,12 @@ test('cancel never applies the changed draft', () => {
   expect(onApply).not.toHaveBeenCalled();
   expect(model.anchors).toHaveLength(2);
 });
+
+test('undoing all local edits retains the original legacy profile interpretation',()=>{
+  const onApply=jest.fn();render(<ProfileEditor initialModel={model} onApply={onApply}/>);
+  fireEvent.click(screen.getByRole('button',{name:'Clear'}));
+  fireEvent.click(screen.getByRole('button',{name:'Undo'}));
+  fireEvent.click(screen.getByRole('button',{name:'Apply profile'}));
+  expect(onApply.mock.calls[0][1]).toEqual(model);
+  expect(onApply.mock.calls[0][1].sectionKind).toBeUndefined();
+});

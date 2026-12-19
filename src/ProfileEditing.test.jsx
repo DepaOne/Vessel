@@ -15,9 +15,12 @@ test('live draft is isolated, cancel restores the vessel, and applied curves can
   const original = screen.getByTestId('rendered-profile').textContent;
   fireEvent.click(screen.getByRole('button', { name: 'Edit profile' }));
   expect(screen.getByLabelText('Live vessel preview')).toBeInTheDocument();
+  const lastValidPreview = screen.getByTestId('rendered-profile').textContent;
   fireEvent.click(screen.getByRole('button', { name: 'Clear' }));
   act(() => jest.advanceTimersByTime(120));
-  expect(screen.queryByTestId('rendered-profile')).not.toBeInTheDocument();
+  // Intentional correction: invalid drafts retain the last valid mesh/camera.
+  expect(screen.getByTestId('rendered-profile').textContent).toBe(lastValidPreview);
+  expect(screen.getByText(/Preview paused/)).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
   expect(screen.getByTestId('rendered-profile').textContent).toBe(original);
 

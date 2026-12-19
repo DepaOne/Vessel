@@ -1,3 +1,4 @@
+import { sampleExteriorEditor, exteriorBounds, COMPLETE_EXTERIOR } from './orderedExternalProfile';
 import { editorLimitError } from './profileLimits';
 import { svgPathToPoints, normalizeProfile } from './svgProfile';
 import { getProfileBounds } from './profileDimensions';
@@ -21,7 +22,8 @@ export function validateEditorModel(model) {
   return JSON.parse(JSON.stringify(model));
 }
 
-export function sampleEditorProfile(anchors) {
+export function sampleEditorProfile(anchors, sectionKind) {
+  if (sectionKind === COMPLETE_EXTERIOR) return sampleExteriorEditor(anchors);
   if (editorLimitError(anchors) || anchors.length < 2) return null;
   const { points } = svgPathToPoints(anchorsToPath(anchors));
   const bounds = getProfileBounds(points);
@@ -30,7 +32,19 @@ export function sampleEditorProfile(anchors) {
 }
 
 // Preserve curve handles while fitting the drawing to the current vessel dimensions.
-export function createEditorModel(profile, savedModel, height, diameter, mirror = true, lockRight = true) {
+export function createEditorModel(profile, savedModel, height, diameter, mirror = true, lockRight = true, sectionKind) {
+  if (sectionKind === COMPLETE_EXTERIOR) {
+    if (savedModel) {
+      const points = sampleExteriorEditor(savedModel.anchors);
+      if (!points) throw new Error('Invalid complete exterior editor');
+      const b = exteriorBounds(points);
+      const minEditorY = points[0].y + savedModel.anchors[0].y - b.height;
+      const transform = p => ({ x:p.x*diameter/b.diameter, y:(p.y-minEditorY)*height/b.height });
+      return { ...savedModel, sectionKind, anchors:savedModel.anchors.map(a=>({...a,...transform(a),...(a.c1?{c1:transform(a.c1)}:{}),...(a.c2?{c2:transform(a.c2)}:{})})) };
+    }
+    const b=exteriorBounds(profile);
+    return { sectionKind, mirror, lockRight, anchors:profile.map(p=>({x:p.x*diameter/b.diameter,y:height-(p.y-b.standingY)*height/b.height})) };
+  }
   const model = validateEditorModel(savedModel);
   if (model) {
     const { points } = svgPathToPoints(anchorsToPath(model.anchors));
@@ -44,5 +58,5 @@ export function createEditorModel(profile, savedModel, height, diameter, mirror 
   const anchors = bounds.width > 0 && bounds.height > 0
     ? profile.map(p => ({ x: (p.x - bounds.minX) * diameter / (2 * bounds.width), y: height - (p.y - bounds.minY) * height / bounds.height }))
     : [{ x: 0, y: height }, { x: diameter / 2, y: height }, { x: diameter / 2, y: 0 }];
-  return { anchors, mirror, lockRight };
+  return { anchors, mirror, lockRight, ...(!profile ? {sectionKind:COMPLETE_EXTERIOR} : {}) };
 }

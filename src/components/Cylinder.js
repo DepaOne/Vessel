@@ -1,3 +1,4 @@
+import { createOrderedLatheGeometry } from '../utils/orderedLatheGeometry';
 import React, { useRef, useEffect } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls';
@@ -30,7 +31,7 @@ const Cylinder = ({
   fillLine = null,
   roughness,
   zoom = 1,
-  customProfile = null,
+  customProfile = null, sectionKind, preserveDraftView = false,
   opacity = 0.8,
   metalness = 0.1,
   materialRoughness = 0.8,
@@ -78,11 +79,11 @@ const Cylinder = ({
     // Keep all orbit gestures anchored to the centred vessel.
     controls.enablePan = false;
     controls.minPolarAngle = 0.001;
-    controls.maxPolarAngle = Math.PI / 2;
+    controls.maxPolarAngle = sectionKind === 'complete-exterior' ? Math.PI - .001 : Math.PI / 2;
     controls.touches.TWO = THREE.TOUCH.DOLLY_ROTATE;
     let framing = configureVesselCamera(camera, controls, {
       height, diameter, zoom, savedView: cameraViewRef.current,
-      preserveVisualScale: true
+      preserveVisualScale: true, preserveDraftView
     });
     viewControlRef.current = view => setVesselCameraView(camera, controls, framing, view);
 
@@ -101,14 +102,14 @@ const Cylinder = ({
       console.log('Using custom profile with', customProfile.length, 'points:', customProfile);
       // Use imported SVG profile
       try {
-        const validProfile = customProfile
+        const validProfile = sectionKind === 'complete-exterior' ? customProfile : customProfile
           .filter(point => point && typeof point.x === 'number' && typeof point.y === 'number')
           .map(point => ({ x: Math.abs(point.x), y: point.y }));
 
         console.log('Converted profile points:', validProfile);
 
         if (validProfile.length > 0) {
-          points = createCustomCupLatheProfile(validProfile, height, diameter, thickness, rimRadius)
+          points = createCustomCupLatheProfile(validProfile, height, diameter, thickness, rimRadius, sectionKind)
             .map(point => new THREE.Vector2(point.x, point.y));
           console.log('After validation:', points);
         } else {
@@ -144,7 +145,7 @@ const Cylinder = ({
 
     // Hard-cap profile density to avoid huge vertical face counts
     const MAX_PROFILE_POINTS = 400; // adjust as needed (lower => fewer vertical faces)
-    if (points.length > MAX_PROFILE_POINTS) {
+    if (sectionKind !== 'complete-exterior' && points.length > MAX_PROFILE_POINTS) {
       const decimated = [];
       for (let i = 0; i < MAX_PROFILE_POINTS; i++) {
         const idx = Math.round((i / (MAX_PROFILE_POINTS - 1)) * (points.length - 1));
@@ -163,7 +164,7 @@ const Cylinder = ({
     }
 
     // Create geometry using LatheGeometry
-    const geometry = new THREE.LatheGeometry(points, radialSegments);
+    const geometry = sectionKind === 'complete-exterior' ? createOrderedLatheGeometry(points, radialSegments) : new THREE.LatheGeometry(points, radialSegments);
     geometry.translate(0, -height / 2, 0);
 
     if (showFillLine && fillLine?.radius > 0) {
@@ -283,7 +284,7 @@ const Cylinder = ({
         zoom
       };
       camera.aspect = width / viewportHeight;
-      framing = configureVesselCamera(camera, controls, { height, diameter, zoom, savedView });
+      framing = configureVesselCamera(camera, controls, { height, diameter, zoom, savedView, preserveDraftView });
       renderer.setSize(width, viewportHeight);
       outlineComposer?.setSize(width, viewportHeight);
     };
@@ -332,7 +333,7 @@ const Cylinder = ({
         .map(point => new THREE.Vector2(point.x, point.y));
     }
 
-  }, [diameter, height, thickness, rimRadius, strokeColor, renderMode, technicalGrainIntensity, technicalGrainScale, technicalStippleDensity, technicalShadingStrength, roughness, zoom, customProfile, opacity, metalness, materialRoughness, flatShading, showFillLine, fillLine?.y, fillLine?.radius]);
+  }, [diameter, height, thickness, rimRadius, strokeColor, renderMode, technicalGrainIntensity, technicalGrainScale, technicalStippleDensity, technicalShadingStrength, roughness, zoom, customProfile, sectionKind, preserveDraftView, opacity, metalness, materialRoughness, flatShading, showFillLine, fillLine?.y, fillLine?.radius]);
 
   useEffect(() => () => {
     const renderer = rendererRef.current;

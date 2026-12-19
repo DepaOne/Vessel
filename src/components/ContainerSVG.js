@@ -22,7 +22,7 @@ export function buildSideProfilePath(profile, centerX, bottomY, scale) {
   return `${path} Z`;
 }
 
-function ContainerSVG({ height, diameter, strokeWidth, strokeColor, rimRadius = 0, customProfile = null, fillLine = null, showFillLine = false, viewportWidth, viewportHeight, showDimensions = false, zoom = 1 }) {
+function ContainerSVG({ height, diameter, strokeWidth, strokeColor, rimRadius = 0, customProfile = null, sectionKind, fillLine = null, showFillLine = false, viewportWidth, viewportHeight, showDimensions = false, zoom = 1 }) {
   const viewWidth = Math.max(300, viewportWidth || 1000);
   const viewHeight = Math.max(300, viewportHeight || 800);
   const baseScale = getSideProfileScale(viewWidth, viewHeight, height, diameter);
@@ -30,10 +30,10 @@ function ContainerSVG({ height, diameter, strokeWidth, strokeColor, rimRadius = 
   const centerX = viewWidth / 2;
   const bottomY = viewHeight / 2 + height * scale / 2;
 
-  const profile = customProfile
-    ? getCustomProfileInterior(customProfile, height, diameter, strokeWidth, rimRadius).latheProfile
-    : createDefaultCupProfile(height, diameter, strokeWidth, rimRadius).points;
-  const rightPath = buildSideProfilePath(profile, centerX, bottomY, scale);
+  const construction = customProfile ? getCustomProfileInterior(customProfile, height, diameter, strokeWidth, rimRadius, sectionKind) : null;
+  const openExterior = construction?.status === 'unsupported-interior';
+  const profile = construction ? construction.latheProfile : createDefaultCupProfile(height, diameter, strokeWidth, rimRadius).points;
+  const rightPath = buildSideProfilePath(profile, centerX, bottomY, scale).replace(openExterior ? / Z$/ : /$^/, '');
   const fillRadius = fillLine?.radius || 0;
 
   const leftEdge = centerX - diameter * scale / 2;
@@ -66,7 +66,7 @@ function ContainerSVG({ height, diameter, strokeWidth, strokeColor, rimRadius = 
         role="img"
         aria-label="Side profile of vessel"
       >
-        <g fill={strokeColor} stroke="none">
+        <g fill={openExterior ? "none" : strokeColor} stroke={openExterior ? strokeColor : "none"} strokeWidth={1}>
           <path d={rightPath} />
           <path d={rightPath} transform={`translate(${centerX * 2} 0) scale(-1 1)`} />
         </g>

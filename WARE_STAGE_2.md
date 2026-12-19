@@ -232,3 +232,60 @@ separately rather than enshrining known geometry errors as desired behaviour.
 Rerun tests and build. Report changed files, results, untested manual checks,
 and the smallest proposed change for step 1. Stop before implementing step 1.
 ```
+
+## Stage 2C.1C · Ordered external geometry (local implementation, awaiting review)
+
+18 December 2026. Work is on `feature/ordered-profile-geometry`, based on
+`d485820e2021c9a53978144e1dea3e458176af85`. The latest instruction is to stop
+for review **before committing**. No merge or Stage 2C.1D work is authorized.
+
+The exterior is an ordered radial/vertical path, not a radius function of height.
+Both coordinates may reverse; repeated heights, ledges, concave undersides,
+overhangs and a rim below the highest point are valid exterior constructions.
+New complete profiles bypass Y sorting, equal-height radius merging,
+uniform-Y resampling and endpoint-based orientation guesses.
+
+Editor/SVG coordinates use y down; physical geometry uses y up. Conversion is
+explicit. The standing plane is the global minimum of the complete curve;
+height is its vertical span and diameter is twice its maximum radius from the
+axis. Adaptive sampling includes analytical Bézier extrema. The initial
+underside endpoint remains on the axis and is freely editable vertically.
+
+`profile.sectionKind: 'complete-exterior'` (also carried by editable models)
+is the compatibility boundary. Omitted metadata retains historical wall
+interpretation. Existing saved sources, IDs, handles and migration provenance
+are not rewritten on load. New drawings/imports and actual edits of
+axis-origin legacy drafts use the complete exterior path; an unchanged or
+fully undone legacy draft retains its original interpretation.
+
+`orderedExternalProfile` owns sampling, bounds and exterior validation;
+`orderedVesselGeometry` separates exterior, conservative interior and material
+section; both views consume that construction. Existing capacity integration
+is used only for a supported cavity. Validation distinguishes invalid exterior,
+valid exterior with unsupported interior, and fully supported construction.
+
+The supported recessed-base cavity has a **horizontal floor above the highest
+underside point plus thickness**, not a contour-following floor. Returning walls,
+wall ledges, lower rim endpoints, unsafe offsets, nonzero complete-profile rim
+rounding and excessive offset workloads can remain exterior-only. These designs
+remain editable/saveable, with explicit unavailable thickness/capacity feedback.
+No stale capacity drives a solve. The specified thickness is never silently
+reduced. These are recognized limitations, not manufacturing restrictions.
+
+Invalid editor drafts retain the last valid preview and its camera. Fixed
+feedback regions prevent pane resizing. The stale preview is identified,
+measurements are withheld, invalid Apply is disabled, and live geometry resumes
+when validation succeeds. General intersection checks use spatial partitioning;
+a monotonic fast path avoids repeated work on dense straight profiles without
+restricting returning profiles. Existing history transactions and non-editor
+viewport scaling remain intact.
+
+Stage 2C.1D should address contour-following underside interiors, returning-wall
+offsets, robust material/thickness validation, rounded rims compatible with the
+source exterior, and cavity volume/fill calculations that distinguish overall
+height from opening/spill height. Do not introduce new modelling modes,
+manufacturing constraints or a general constraint solver as part of that work.
+
+See [the implementation and acceptance report](docs/STAGE_2C1C_ORDERED_EXTERIOR.md)
+for file responsibilities, supported cases, deliberate import restrictions,
+performance measurements, automated verification and outstanding manual checks.
