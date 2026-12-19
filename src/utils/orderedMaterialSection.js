@@ -45,8 +45,10 @@ export function constructOrderedMaterialSection(source, thickness, options = {})
     spill: { state: 'unavailable', height: null, reason: 'Deferred to Stage 2C.1D.1d.' },
     diagnostics: { classification: 'unavailable', reason: null }
   };
-  const result = { status: 'invalid-input', units: 'mm', section,
-    rawOffset: null, interiorProfile: [], axisConnection: null, clearance: null };
+  const result = {
+    status: 'invalid-input', units: 'mm', section,
+    rawOffset: null, interiorProfile: [], axisConnection: null, clearance: null
+  };
   const fail = (status, reason, details = {}) => {
     result.status = status;
     section.material.state = status === 'unsupported' ? 'unsupported' : 'unavailable';
@@ -55,7 +57,7 @@ export function constructOrderedMaterialSection(source, thickness, options = {})
     return result;
   };
   if (!Array.isArray(source) || source.length < 3 || !Number.isFinite(thickness) || thickness <= 0 ||
-      !options || typeof options !== 'object') return fail('invalid-input', 'invalid-request');
+    !options || typeof options !== 'object') return fail('invalid-input', 'invalid-request');
   if (source.length > MAX_MATERIAL_SECTION_POINTS) return fail('incomplete', 'section-point-budget-exceeded');
   for (const p of source) {
     if (!p || !Number.isFinite(p.x) || !Number.isFinite(p.y)) {
@@ -98,9 +100,11 @@ export function constructOrderedMaterialSection(source, thickness, options = {})
   const axisPoint = { x: 0, y: source[0].y + thickness / firstTangent.x };
   if (!Number.isFinite(axisPoint.y) || axisPoint.y <= source[0].y) return fail('unsupported', 'axis-connection-unresolved');
   const interior = [axisPoint, ...raw.points.slice(1).map(copy)];
-  result.axisConnection = { policy: 'first-offset-line-to-axis',
+  result.axisConnection = {
+    policy: 'first-offset-line-to-axis',
     operation: raw.points[0].x < 0 ? 'trim' : raw.points[0].x > 0 ? 'extend' : 'unchanged',
-    rawStart: copy(raw.points[0]), axisPoint: copy(axisPoint) };
+    rawStart: copy(raw.points[0]), axisPoint: copy(axisPoint)
+  };
   // Full interior, including any axis extension, must clear ALL source segments.
   const clearance = analyzeOrderedContourClearance(source, interior, thickness, {
     absoluteTolerance: options.absoluteTolerance ?? 1e-8,
@@ -131,17 +135,22 @@ export function constructOrderedMaterialSection(source, thickness, options = {})
   const areaTolerance = clearance.tolerance * span;
   if (!Number.isFinite(area) || area <= areaTolerance) return fail('unsupported', 'non-positive-or-unresolved-material-area', { area, areaTolerance });
   const n = source.length;
-  const edges = vertices.map((_, i) => ({ from: i, to: (i + 1) % vertices.length,
+  const edges = vertices.map((_, i) => ({
+    from: i, to: (i + 1) % vertices.length,
     role: i < n - 1 ? 'exterior' : i === n - 1 ? 'rim-closure' : i === vertices.length - 1 ? 'axis-closure' : 'interior',
     sourceSegmentIndex: i < n - 1 ? i : i >= n && i < vertices.length - 1 ? vertices.length - i - 2 : null
   }));
   result.status = 'supported';
   result.interiorProfile = interior;
-  section.material = { state: 'supported', profile: vertices, reason: null,
+  section.material = {
+    state: 'supported', profile: vertices, reason: null,
     boundary: { closed: true, orientation: 'counterclockwise', units: 'mm', signedArea: area, vertices, edges },
     closurePolicy: { axis: 'first-offset-line-to-axis', rim: 'straight-normal-cap' },
-    clearanceScope: 'interior-to-entire-exterior; axis and rim closure edges intentionally excluded' };
-  section.diagnostics = { classification: 'resolved', reason: null,
-    scope: 'simple planar material section only; cavity, capacity and mesh validity remain unavailable' };
+    clearanceScope: 'interior-to-entire-exterior; axis and rim closure edges intentionally excluded'
+  };
+  section.diagnostics = {
+    classification: 'resolved', reason: null,
+    scope: 'simple planar material section only; cavity, capacity and mesh validity remain unavailable'
+  };
   return result;
 }

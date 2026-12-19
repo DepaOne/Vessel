@@ -148,8 +148,8 @@ test('presets and Fit recover a displaced target while preserving upright orient
 test('draft preview preserves an orbited underside camera through geometry growth', () => {
   const camera = new THREE.PerspectiveCamera(50, 1, .1, 1000);
   const controls = { target: new THREE.Vector3() };
-  const savedView = {offset:[40,-80,150],fitDistance:300,zoom:1,dimensions:{height:59,diameter:92}};
-  configureVesselCamera(camera, controls, {height:300,diameter:500,zoom:1,savedView,preserveDraftView:true});
+  const savedView = { offset: [40, -80, 150], fitDistance: 300, zoom: 1, dimensions: { height: 59, diameter: 92 } };
+  configureVesselCamera(camera, controls, { height: 300, diameter: 500, zoom: 1, savedView, preserveDraftView: true });
   expect(camera.position.toArray()).toEqual(savedView.offset);
-  expect(controls.target.toArray()).toEqual([0,0,0]);
+  expect(controls.target.toArray()).toEqual([0, 0, 0]);
 });

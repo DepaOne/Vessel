@@ -26,7 +26,7 @@ export default function ProfileWorkspace({ customProfile, editableProfile, secti
     const construction = getCustomProfileInterior(points, previewHeight, previewDiameter, thickness, rimRadius, previewModel.sectionKind);
     if (previewDiameter <= 0) return null;
     return {
-      points, height:previewHeight, sectionKind:previewModel.sectionKind, reason:construction.reason, thickness, rimRadius,
+      points, height: previewHeight, sectionKind: previewModel.sectionKind, reason: construction.reason, thickness, rimRadius,
       diameter: previewDiameter,
       capacity: getCustomProfileCapacityMl(points, previewHeight, previewDiameter, thickness, rimRadius, previewModel.sectionKind),
       fillLine: showFillLine ? getCustomProfileFillLine(points, previewHeight, previewDiameter, thickness, fillLevel, rimRadius, previewModel.sectionKind) : null
@@ -40,29 +40,29 @@ export default function ProfileWorkspace({ customProfile, editableProfile, secti
   return (
     <div className="profile-workspace">
       <ProfileEditor diagnosticThickness={thickness} initialModel={initialModel} onChange={onChange} onApply={onApply} onCancel={onCancel} preview={(
-      <section className="profile-live-preview" aria-label="Live vessel preview">
-        <header className="preview-heading">
-          <span className="editor-eyebrow">Live 3D preview</span>
-          <div className="preview-mode-options" role="group" aria-label="3D preview mode">
-            {[['wireframe', 'Wireframe'], ['surface', 'Solid'], ['technical', 'Technical']].map(([mode, label]) => (
-              <button key={mode} aria-pressed={previewRenderMode === mode} onClick={() => setPreviewRenderMode(mode)}>
-                {label}
-              </button>
-            ))}
+        <section className="profile-live-preview" aria-label="Live vessel preview">
+          <header className="preview-heading">
+            <span className="editor-eyebrow">Live 3D preview</span>
+            <div className="preview-mode-options" role="group" aria-label="3D preview mode">
+              {[['wireframe', 'Wireframe'], ['surface', 'Solid'], ['technical', 'Technical']].map(([mode, label]) => (
+                <button key={mode} aria-pressed={previewRenderMode === mode} onClick={() => setPreviewRenderMode(mode)}>
+                  {label}
+                </button>
+              ))}
+            </div>
+          </header>
+          <div className="preview-stage">
+            {stale && <p className="preview-stale" role="status">Preview paused — showing the last valid exterior.</p>}
+            {preview ? <PreviewCylinder {...appearance} preserveDraftView renderMode={previewRenderMode} technicalGrainIntensity={technicalGrainIntensity} technicalGrainScale={technicalGrainScale} technicalStippleDensity={technicalStippleDensity} technicalShadingStrength={technicalShadingStrength} height={preview.height} sectionKind={preview.sectionKind} diameter={preview.diameter} thickness={preview.thickness}
+              rimRadius={preview.rimRadius} customProfile={preview.points} showFillLine={showFillLine} fillLine={preview.fillLine} />
+              : <p className="preview-empty">Your vessel will appear here when the profile has width and height.</p>}
           </div>
-        </header>
-        <div className="preview-stage">
-          {stale && <p className="preview-stale" role="status">Preview paused — showing the last valid exterior.</p>}
-          {preview ? <PreviewCylinder {...appearance} preserveDraftView renderMode={previewRenderMode} technicalGrainIntensity={technicalGrainIntensity} technicalGrainScale={technicalGrainScale} technicalStippleDensity={technicalStippleDensity} technicalShadingStrength={technicalShadingStrength} height={preview.height} sectionKind={preview.sectionKind} diameter={preview.diameter} thickness={preview.thickness}
-            rimRadius={preview.rimRadius} customProfile={preview.points} showFillLine={showFillLine} fillLine={preview.fillLine} />
-            : <p className="preview-empty">Your vessel will appear here when the profile has width and height.</p>}
-        </div>
-        <footer className="preview-readout">
-          {preview ? <><span>{stale ? 'Last valid preview: ' : ''}{preview.height.toFixed(1)} mm high × {preview.diameter.toFixed(1)} mm wide</span>
-            <span>{stale ? 'Measurements unavailable while the draft is invalid.' : preview.capacity === null ? `Exterior only — no validated material thickness or capacity. ${preview.reason}` : `${(preview.capacity * fillLevel / 100).toFixed(1)} mL at ${fillLevel}% fill`}</span></> : <span>Waiting for a valid profile</span>}
-          <span>Drag to orbit · Scroll to zoom · Fit to recentre</span>
-        </footer>
-      </section>
+          <footer className="preview-readout">
+            {preview ? <><span>{stale ? 'Last valid preview: ' : ''}{preview.height.toFixed(1)} mm high × {preview.diameter.toFixed(1)} mm wide</span>
+              <span>{stale ? 'Measurements unavailable while the draft is invalid.' : preview.capacity === null ? `Exterior only — no validated material thickness or capacity. ${preview.reason}` : `${(preview.capacity * fillLevel / 100).toFixed(1)} mL at ${fillLevel}% fill`}</span></> : <span>Waiting for a valid profile</span>}
+            <span>Drag to orbit · Scroll to zoom · Fit to recentre</span>
+          </footer>
+        </section>
       )} />
     </div>
   );

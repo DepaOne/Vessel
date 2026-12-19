@@ -65,8 +65,8 @@ export function configureVesselCamera(camera, controls, { height, diameter, zoom
 export function setVesselCameraView(camera, controls, framing, view) {
   const direction = view === 'front' ? new THREE.Vector3(0, 0, 1)
     : view === 'top' ? new THREE.Vector3(0, 1, 0.001)
-    : view === 'default' ? naturalViewDirection()
-    : camera.position.clone().sub(controls.target).normalize();
+      : view === 'default' ? naturalViewDirection()
+        : camera.position.clone().sub(controls.target).normalize();
   if (direction.lengthSq() === 0) direction.set(0, 0, 1);
   // Flush pending orbit damping before applying an exact view.
   const damping = controls.enableDamping;

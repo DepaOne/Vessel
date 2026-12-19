@@ -220,7 +220,7 @@ function App() {
         id: placement.designId,
         dimensions: { volume, height, diameter, thickness, rimRadius, fillLevel, volumeMode: 'usable' },
         preferences: { mirror, lockRight, preserveProfileProportions },
-        profile: {sectionKind}
+        profile: { sectionKind }
       };
       const next = resolveParameterEdit(current, {
         type: 'set-parameter', designId: current.id, parameter, value
@@ -450,7 +450,7 @@ function App() {
       nextVolume = capacity === null ? volume : Math.max(1, getFilledVolumeMl(capacity, fillLevel));
     }
     const nextDocument = updateDocument(documentRef.current, {
-      customProfile: norm, editableProfile: nextEditable, sectionKind:nextKind,
+      customProfile: norm, editableProfile: nextEditable, sectionKind: nextKind,
       mirror: model?.mirror ?? mirror, lockRight: model?.lockRight ?? lockRight,
       preserveProfileProportions,
       volume: nextVolume, height: nextHeight, diameter: nextDiameter,
@@ -594,8 +594,8 @@ function App() {
                 max={10000}
                 value={volume}
                 onChange={updateFromVolume}
-              onInteractionStart={() => beginParameterTransaction('targetUsableVolume')}
-              onInteractionEnd={commitParameterTransaction}
+                onInteractionStart={() => beginParameterTransaction('targetUsableVolume')}
+                onInteractionEnd={commitParameterTransaction}
               />
               <div className="capacity-readout">
                 {calculatedCapacity === null ? `Exterior only — no validated material thickness. Capacity unavailable: ${construction?.reason}` : `Calculated capacity: ${calculatedCapacity.toFixed(1)} mL`}
@@ -609,8 +609,8 @@ function App() {
                 max={100}
                 value={fillLevel}
                 onChange={updateFillLevel}
-              onInteractionStart={() => beginParameterTransaction('fillPercentage')}
-              onInteractionEnd={commitParameterTransaction}
+                onInteractionStart={() => beginParameterTransaction('fillPercentage')}
+                onInteractionEnd={commitParameterTransaction}
               />
               <div className="control-group">
                 <label>
@@ -633,8 +633,8 @@ function App() {
                 step={0.1}
                 value={height}
                 onChange={updateDiameterFromHeight}
-              onInteractionStart={() => beginParameterTransaction('height')}
-              onInteractionEnd={commitParameterTransaction}
+                onInteractionStart={() => beginParameterTransaction('height')}
+                onInteractionEnd={commitParameterTransaction}
               />
               <SliderWithInput
                 id="diameter"
@@ -644,8 +644,8 @@ function App() {
                 step={0.1}
                 value={diameter}
                 onChange={updateHeightFromDiameter}
-              onInteractionStart={() => beginParameterTransaction('diameter')}
-              onInteractionEnd={commitParameterTransaction}
+                onInteractionStart={() => beginParameterTransaction('diameter')}
+                onInteractionEnd={commitParameterTransaction}
               />
               {customProfile !== null && (
                 <div className="control-group">
@@ -667,8 +667,8 @@ function App() {
                 step={0.1}
                 value={thickness}
                 onChange={updateThickness}
-              onInteractionStart={() => beginParameterTransaction('wallThickness')}
-              onInteractionEnd={commitParameterTransaction}
+                onInteractionStart={() => beginParameterTransaction('wallThickness')}
+                onInteractionEnd={commitParameterTransaction}
               />
               <SliderWithInput
                 id="rimRadius"
@@ -678,8 +678,8 @@ function App() {
                 step={0.1}
                 value={rimRadius}
                 onChange={updateRimRadius}
-              onInteractionStart={() => beginParameterTransaction('rimRadius')}
-              onInteractionEnd={commitParameterTransaction}
+                onInteractionStart={() => beginParameterTransaction('rimRadius')}
+                onInteractionEnd={commitParameterTransaction}
               />
               <SliderWithInput
                 id="roughness"

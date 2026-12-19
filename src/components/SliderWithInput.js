@@ -42,10 +42,10 @@ const SliderWithInput = ({ id, label, min, max, step = 1, value, onChange, disab
           onPointerUp={onInteractionEnd}
           onPointerCancel={onInteractionEnd}
           onKeyDown={(event) => {
-            if (['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','PageUp','PageDown','Home','End'].includes(event.key)) onInteractionStart?.();
+            if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End'].includes(event.key)) onInteractionStart?.();
           }}
           onKeyUp={(event) => {
-            if (['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','PageUp','PageDown','Home','End'].includes(event.key)) onInteractionEnd?.();
+            if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End'].includes(event.key)) onInteractionEnd?.();
           }}
         />
         <input

@@ -422,7 +422,7 @@ switch input:focus {
   font-size: 11px;
 }
 
-.history-controls button + button {
+.history-controls button+button {
   border-left: 1px solid var(--panel-border);
 }
 
@@ -564,8 +564,12 @@ switch input:focus {
 .file-status:empty {
   display: none;
 }
+
 /* A visible diagnostic for a valid exterior without a validated material section. */
-.visualization-container { position: relative; }
+.visualization-container {
+  position: relative;
+}
+
 .geometry-notice {
   position: absolute;
   top: 12px;
