@@ -281,3 +281,12 @@
     overflow-y: auto;
     align-content: flex-start;
 }
+
+/* Temporary diagnostics: scoped to the interactive editor drawing only. */
+.editor-canvas .editor-geometry-diagnostics { pointer-events: none; }
+.editor-geometry-diagnostics path,
+.editor-geometry-diagnostics circle { vector-effect: non-scaling-stroke; }
+.editor-geometry-diagnostics .diagnostic-offset { stroke: #2274b5; }
+.editor-geometry-diagnostics .diagnostic-intersection { stroke: #c53345; }
+.editor-geometry-diagnostics .diagnostic-violation { stroke: #c66a13; stroke-width: 3; }
+.editor-geometry-diagnostics .diagnostic-clearance { stroke: #7655a4; }

@@ -5,12 +5,17 @@ import { Bezier } from 'bezier-js';
 import './ProfileEditor.css';
 import { anchorsToPath, sampleEditorProfile } from '../utils/editableProfile';
 
-export default function ProfileEditor({ onApply, onCancel, onChange, initialModel, preview }) {
+// Compile the temporary overlay out of production builds.
+const GeometryDiagnostics = process.env.NODE_ENV !== 'production'
+    ? require('./ProfileGeometryDiagnostics').default : null;
+
+export default function ProfileEditor({ onApply, onCancel, onChange, initialModel, preview, diagnosticThickness }) {
     // Model: each anchor has optional incoming (c1) and outgoing (c2) handles.
     // Segment i -> i+1 uses C p[i].c2 (control1) and p[i+1].c1 (control2)
     const [anchors, setAnchors] = useState(() => initialModel?.anchors || []);
     const [selectedIdx, setSelectedIdx] = useState(null);
     const [tool, setTool] = useState('select');
+    const [showDiagnostics, setShowDiagnostics] = useState(false);
     const [drag, setDrag] = useState(null); // { type: 'anchor'|'c1'|'c2'|'placing', i, sx, sy }
     const svgRef = useRef(null);
 
@@ -408,6 +413,9 @@ export default function ProfileEditor({ onApply, onCancel, onChange, initialMode
                     <button onClick={undo} disabled={!historyRef.current.length}>Undo</button>
                     <button onClick={redo} disabled={!redoRef.current.length}>Redo</button>
                     <button onClick={fitDrawing}>Fit</button>
+                    {GeometryDiagnostics && <button aria-pressed={showDiagnostics} onClick={() => setShowDiagnostics(value => !value)}>
+                        Geometry diagnostics
+                    </button>}
                     <button onClick={onClear} disabled={!anchors.length}>Clear</button>
                 </div>
             </div>
@@ -447,6 +455,8 @@ export default function ProfileEditor({ onApply, onCancel, onChange, initialMode
                         <path className="path-preview" d={dFromModel()} />
                     </g>
                 )}
+                {GeometryDiagnostics && showDiagnostics && <GeometryDiagnostics anchors={anchors}
+                    thickness={diagnosticThickness} viewBox={viewBox} />}
                 {/* Handles and anchors */}
                 {anchors.map((p, i) => (
                     <g key={i}>

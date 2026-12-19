@@ -39,7 +39,7 @@ export default function ProfileWorkspace({ customProfile, editableProfile, secti
 
   return (
     <div className="profile-workspace">
-      <ProfileEditor initialModel={initialModel} onChange={onChange} onApply={onApply} onCancel={onCancel} preview={(
+      <ProfileEditor diagnosticThickness={thickness} initialModel={initialModel} onChange={onChange} onApply={onApply} onCancel={onCancel} preview={(
       <section className="profile-live-preview" aria-label="Live vessel preview">
         <header className="preview-heading">
           <span className="editor-eyebrow">Live 3D preview</span>
