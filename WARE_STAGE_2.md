@@ -233,11 +233,12 @@ Rerun tests and build. Report changed files, results, untested manual checks,
 and the smallest proposed change for step 1. Stop before implementing step 1.
 ```
 
-## Stage 2C.1C · Ordered external geometry (local implementation, awaiting review)
+## Stage 2C.1C · Ordered external geometry (checkpointed)
 
-18 December 2026. Work is on `feature/ordered-profile-geometry`, based on
-`d485820e2021c9a53978144e1dea3e458176af85`. The latest instruction is to stop
-for review **before committing**. No merge or Stage 2C.1D work is authorized.
+18–19 December 2026. Work is on `feature/ordered-profile-geometry`, based on
+`d485820e2021c9a53978144e1dea3e458176af85`. Stage 2C.1C is checkpointed at
+`005848cadd739ff5b4db611d15dba5ab461f4d13` and pushed to the existing remote
+branch. No merge or implementation beyond approved 2C.1D.1a is authorized.
 
 The exterior is an ordered radial/vertical path, not a radius function of height.
 Both coordinates may reverse; repeated heights, ledges, concave undersides,
@@ -280,11 +281,35 @@ a monotonic fast path avoids repeated work on dense straight profiles without
 restricting returning profiles. Existing history transactions and non-editor
 viewport scaling remain intact.
 
-Stage 2C.1D should address contour-following underside interiors, returning-wall
-offsets, robust material/thickness validation, rounded rims compatible with the
-source exterior, and cavity volume/fill calculations that distinguish overall
-height from opening/spill height. Do not introduce new modelling modes,
-manufacturing constraints or a general constraint solver as part of that work.
+Stage 2C.1D will establish complete ordered-contour interior geometry in
+independently reviewed increments:
+
+- 2C.1D.1a: exterior measurements and section-level geometry contracts.
+- 2C.1D.1b: continuous ordered-contour offset engine.
+- 2C.1D.1c: material section construction, closure and validation.
+- 2C.1D.1d: cavity classification, opening and spill semantics.
+- 2C.1D.1e: generalised volume integration and fill calculation.
+- 2C.1D.1f: rendering, parameter and history integration.
+
+The authoritative exterior remains a continuous ordered contour. Height-ordered
+sampling and monotonicity requirements must not return. Interior construction
+must operate on the complete contour, with exterior validity, offset
+constructability, material validity and cavity validity represented separately.
+A valid exterior remains editable and visible when later construction fails.
+
+Absolute vessel height is maximum exterior y minus standing y. The terminal
+endpoint is the final authored contour point and need not coincide with maximum
+height, opening height or spill height. Opening geometry is derived only after
+material and cavity geometry exist. Spill height is the physical liquid escape
+threshold under gravity. Thickness is normal to the contour by default. Joining
+policy is determined explicitly by local geometry. Rim radius is deferred;
+capacity is unavailable until cavity construction/classification is resolved.
+All derived geometry stays separate from persisted source geometry.
+
+Do not introduce new modelling modes, manufacturing constraints or a general
+constraint solver as part of this work. 2C.1D.1a is implemented and adds
+measurements/contracts only; it does not change offset, capacity, rendering or
+UI behavior.
 
 See [the implementation and acceptance report](docs/STAGE_2C1C_ORDERED_EXTERIOR.md)
 for file responsibilities, supported cases, deliberate import restrictions,

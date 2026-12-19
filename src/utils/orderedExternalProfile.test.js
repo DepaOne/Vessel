@@ -1,5 +1,5 @@
 import { validProfiles, invalidProfiles, curvedRecessEditor } from '../testFixtures/ordered/profiles';
-import { validateExterior, normalizeExterior, scaleExterior, exteriorBounds, sampleExteriorEditor } from './orderedExternalProfile';
+import { validateExterior, normalizeExterior, scaleExterior, exteriorBounds, exteriorMeasurements, sampleExteriorEditor } from './orderedExternalProfile';
 import { deriveOrderedVessel } from './orderedVesselGeometry';
 import { getCustomProfileCapacityMl, getCustomProfileFillLine } from './customProfileCapacity';
 import { createOrderedLatheGeometry } from './orderedLatheGeometry';
@@ -26,6 +26,17 @@ test('standing plane is global, not an endpoint; scaling is axis relative',()=>{
   expect(exteriorBounds(points)).toEqual({height:59,diameter:92,standingY:0,undersideElevation:3});
   expect(scaleExterior(points,118,184)[0]).toEqual({x:0,y:6});
   expect(normalizeExterior(points.map(p=>({x:p.x,y:100-p.y})),'svg')).toEqual(points);
+  expect(exteriorMeasurements(points)).toEqual({
+    absolute:{standingY:0,maximumExteriorY:59,terminalEndpointY:59},
+    relative:{absoluteHeight:59,maximumExteriorElevation:59,terminalEndpointElevation:59,undersideEndpointElevation:3},
+    diameter:92
+  });
+  const lifted=points.map(p=>({x:p.x,y:p.y+100}));
+  expect(exteriorMeasurements(lifted)).toEqual({
+    absolute:{standingY:100,maximumExteriorY:159,terminalEndpointY:159},
+    relative:{absoluteHeight:59,maximumExteriorElevation:59,terminalEndpointElevation:59,undersideEndpointElevation:3},
+    diameter:92
+  });
 });
 test('actual cubic extrema are included and axis-crossing handles are rejected',()=>{
   const anchors=[{x:0,y:56,c2:{x:10,y:70}},{x:30,y:59,c1:{x:20,y:70}},{x:36,y:59},{x:46,y:0}];
@@ -35,6 +46,39 @@ test('actual cubic extrema are included and axis-crossing handles are rejected',
   expect(b.undersideElevation).toBeGreaterThan(9);
   const bad=[{x:0,y:59,c2:{x:-20,y:50}},{x:46,y:0,c1:{x:46,y:20}}];
   expect(sampleExteriorEditor(bad)).toBeNull();
+});
+test('ordinary, repeated-height and returning terminal profiles expose separate exterior measurements',()=>{
+  const cylinder=exteriorMeasurements(validProfiles.cylinder);
+  expect(cylinder.relative.absoluteHeight).toBe(59);
+  expect(cylinder.relative.terminalEndpointElevation).toBe(59);
+  expect(exteriorMeasurements(validProfiles.equalHeights).relative.maximumExteriorElevation).toBe(59);
+  const rim=exteriorMeasurements(validProfiles.rimBelowHighest);
+  expect(rim.relative.absoluteHeight).toBe(59);
+  expect(rim.relative.maximumExteriorElevation).toBe(59);
+  expect(rim.relative.terminalEndpointElevation).toBe(45);
+  expect(rim.absolute.maximumExteriorY).toBe(59);
+  expect(rim.absolute.terminalEndpointY).toBe(45);
+});
+test('section-level contract distinguishes valid, unsupported and invalid construction states',()=>{
+  const recessed=deriveOrderedVessel(validProfiles.recessed,59,92,2,0);
+  expect(recessed.section.exterior.state).toBe('valid');
+  expect(recessed.section.material.state).toBe('supported');
+  expect(recessed.section.cavity.state).toBe('supported');
+  expect(recessed.section.opening).toEqual(expect.objectContaining({state:'unavailable',height:null,geometry:null}));
+  expect(recessed.section.spill).toEqual(expect.objectContaining({state:'unavailable',height:null}));
+  expect(recessed.section.diagnostics.classification).toBe('resolved');
+
+  const unsupported=deriveOrderedVessel(validProfiles.reversal,59,92,2,0);
+  expect(unsupported.section.exterior.state).toBe('valid');
+  expect(unsupported.section.material.state).toBe('unavailable');
+  expect(unsupported.section.cavity.state).toBe('unsupported');
+  expect(unsupported.section.diagnostics.classification).toBe('unsupported-construction');
+
+  const invalid=deriveOrderedVessel(validProfiles.selfIntersection,59,92,2,0);
+  expect(invalid.section.exterior.state).toBe('invalid');
+  expect(invalid.section.material.state).toBe('unavailable');
+  expect(invalid.section.cavity.state).toBe('invalid');
+  expect(invalid.section.diagnostics.classification).toBe('invalid');
 });
 test('SVG explicitly inverts y and retains equal heights and reversals',()=>{
   const raw=sampleOrderedSvgPath('M 10 56 L 25 56 L 40 59 H46 L56 51 V0');

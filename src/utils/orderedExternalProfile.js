@@ -3,10 +3,30 @@
 import { MAX_PROFILE_SOURCE_POINTS, MAX_EDITOR_SAMPLE_WORK, editorLimitError } from './profileLimits';
 export const COMPLETE_EXTERIOR = 'complete-exterior';
 const EPS = 1e-8;
-export function exteriorBounds(points) {
+export function exteriorMeasurements(points) {
   let minY=Infinity, maxY=-Infinity, radius=0;
   for (const p of points) { minY=Math.min(minY,p.y); maxY=Math.max(maxY,p.y); radius=Math.max(radius,p.x); }
-  return { standingY:minY, height:maxY-minY, diameter:2*radius, undersideElevation:points[0]?.y-minY };
+  const terminal=points.length ? points[points.length-1] : null;
+  const underside=points.length ? points[0] : null;
+  return {
+    absolute: {standingY:minY, maximumExteriorY:maxY, terminalEndpointY:terminal?.y ?? null},
+    relative: {
+      absoluteHeight:maxY-minY,
+      maximumExteriorElevation:maxY-minY,
+      terminalEndpointElevation:(terminal?.y ?? minY)-minY,
+      undersideEndpointElevation:(underside?.y ?? minY)-minY
+    },
+    diameter:2*radius
+  };
+}
+export function exteriorBounds(points) {
+  const measurements=exteriorMeasurements(points);
+  return {
+    standingY:measurements.absolute.standingY,
+    height:measurements.relative.absoluteHeight,
+    diameter:measurements.diameter,
+    undersideElevation:measurements.relative.undersideEndpointElevation
+  };
 }
 export function normalizeExterior(points, coordinateSystem='physical', axisX=0) {
   const converted=points.map(p=>({x:p.x-axisX,y:coordinateSystem==='svg' ? -p.y:p.y}));

@@ -1,4 +1,4 @@
-import { validateExterior, scaleExterior, findIntersection, segmentsIntersect } from './orderedExternalProfile';
+import { validateExterior, scaleExterior, findIntersection, segmentsIntersect, exteriorMeasurements } from './orderedExternalProfile';
 const cache=new WeakMap();
 const distance=(p,a,b)=>{
   const dx=b.x-a.x,dy=b.y-a.y,l=dx*dx+dy*dy;
@@ -19,14 +19,32 @@ function collinear(points) {
   }
   return result;
 }
+function unavailableSection(reason, validation, exteriorProfile=[]) {
+  const measurements=exteriorProfile.length ? exteriorMeasurements(exteriorProfile) : null;
+  return {
+    exterior:{state:validation.valid?'valid':'invalid',profile:exteriorProfile,measurements},
+    material:{state:'unavailable',profile:[],reason},
+    cavity:{state:validation.valid?'unsupported':'invalid',profile:[],capacityAvailable:false},
+    opening:{state:'unavailable',height:null,geometry:null,reason:'Opening geometry is derived after material and cavity construction.'},
+    spill:{state:'unavailable',height:null,reason:'Spill height is derived after opening geometry is resolved.'},
+    diagnostics:{classification:validation.valid?'unsupported-construction':'invalid',reason,exteriorValidation:validation}
+  };
+}
 export function deriveOrderedVessel(points,height,diameter,thickness,rimRadius=0) {
   const key=[height,diameter,thickness,rimRadius].join(':');
   const previous=cache.get(points);
   if(previous?.key===key) return previous.result;
   const validation=validateExterior(points);
-  if(!validation.valid) return {status:'invalid-exterior',validation,outerProfile:[],innerProfile:[],latheProfile:[],reason:validation.reason};
+  if(!validation.valid) {
+    const section=unavailableSection(validation.reason,validation);
+    return {status:'invalid-exterior',validation,outerProfile:[],innerProfile:[],latheProfile:[],reason:validation.reason,section};
+  }
   const exterior=scaleExterior(points,height,diameter);
-  const unsupported=reason=>({status:'unsupported-interior',reason,validation,outerProfile:exterior,innerProfile:[],latheProfile:exterior});
+  const unsupported=reason=>{
+    const section=unavailableSection(reason,validation,exterior);
+    section.diagnostics.exteriorValidation=validation;
+    return {status:'unsupported-interior',reason,validation,outerProfile:exterior,innerProfile:[],latheProfile:exterior,section};
+  };
   const build=()=>{
     if(!(height>0&&diameter>0&&thickness>0)) return unsupported('Invalid construction dimensions.');
     if(rimRadius>0) return unsupported('Rounded rims on complete exterior profiles require Stage 2C.1D. Set rim radius to zero for the supported cavity.');
@@ -72,8 +90,16 @@ export function deriveOrderedVessel(points,height,diameter,thickness,rimRadius=0
         return unsupported('Requested thickness cannot be maintained by the supported interior offset.');
       }
     }
+    const section={
+      exterior:{state:'valid',profile:exterior,measurements:exteriorMeasurements(exterior)},
+      material:{state:'supported',profile:[...exterior,...inner.slice().reverse()],reason:null},
+      cavity:{state:'supported',profile:inner,capacityAvailable:true},
+      opening:{state:'unavailable',height:null,geometry:null,reason:'Opening geometry is derived after material and cavity construction.'},
+      spill:{state:'unavailable',height:null,reason:'Spill height is derived after opening geometry is resolved.'},
+      diagnostics:{classification:'resolved',reason:null,exteriorValidation:validation}
+    };
     return {status:'valid',validation,outerProfile:exterior,innerProfile:inner,
-      latheProfile:[...exterior,...inner.slice().reverse()]};
+      latheProfile:[...exterior,...inner.slice().reverse()],section};
   };
   const result=build(); cache.set(points,{key,result}); return result;
 }
