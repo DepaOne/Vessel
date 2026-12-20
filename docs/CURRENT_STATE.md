@@ -4,39 +4,42 @@ Updated **20 December 2026**. Read this live handover first, verify Git, then
 consult the [documentation index](README.md). Root `CURRENT_STATE.md` is the
 historical audit. The external Desktop knowledge-base bundle is a dated snapshot.
 
-## Checkpoint and branch
+## Checkpoint and scope
 
-- Branch `feature/ordered-profile-geometry` tracks
-  `origin/feature/ordered-profile-geometry`.
-- The 2C.2b.3a.3 checkpoint follows `9f8d9f7`
-  ([isolated solver hardening](STAGE_2C2B3A2_SOLVER_HARDENING.md)).
+- `feature/ordered-profile-geometry` tracks `origin/feature/ordered-profile-geometry`.
+  The 3a.4 documentation checkpoint follows `05330a0`
+  ([3a.3 session isolation](STAGE_2C2B3A3_SESSION_ISOLATION.md)).
+- **[2C.2b.3a.4 performance audit](STAGE_2C2B3A4_PERFORMANCE_AUDIT.md)
+  accepted for documentation checkpointing.** Temporary experiments only.
+  No permanent scheduler, worker, physical change or production activation.
+- Production still uses 1C and the existing parameter path, including the
+  98.285 mL result for the [9 mL case](STAGE_2C2B3A2_SOLVER_HARDENING.md).
+  App and ProfileWorkspace publish without unified evaluation. The hardened
+  solver remains isolated. The persistent scene is active.
 
-## Active stage
+## Approved requirement and review point
 
-**[2C.2b.3a.3 document-session isolation](STAGE_2C2B3A3_SESSION_ISOLATION.md)
-is implemented, automatically tested and checkpointed.** Accepted opens
-reset all per-design history, pending transactions, drafts, inspector text and
-errors using the existing geometry session. Failed and cancelled opens retain
-the session. Save and Save As retain history and migration protection.
+**[Overall constructed physical dimensions](STAGE_2C2B3A4_PERFORMANCE_AUDIT.md#1-authoritative-physical-dimensions)
+are authoritative when material is valid.** Height runs from the physical
+standing plane to the highest material point. Diameter is twice the greatest
+material radius. Keep exterior measurements separate and label exterior-only
+results. This supersedes earlier guidance for dimensions, drawings and
+future sizing. A dedicated plan is required. Preserve saved inputs on reopen.
+No implementation, reinterpretation or migration approved.
 
-Production still uses 1C and the existing parameter path, including the
-98.285 mL false solution. App and ProfileWorkspace [publish snapshots](STAGE_2C2B1_GEOMETRY_LIFECYCLE.md)
-without evaluating them. The [rendering lifecycle](STAGE_2C2B2_RENDERING_LIFECYCLE.md)
-is active with manual acceptance still open.
+Review the proposed single worker, exact release handling and dense pending
+policy. Skipping slider ticks can change rounding and repair behaviour.
+Compatibility, residual feedback, physical-size tolerance, foreground
+latency, [manual rendering](STAGE_2C2B2_RENDERING_LIFECYCLE.md#manual-visual-acceptance-still-required)
+and [file and gesture checks](STAGE_2C2B3A3_SESSION_ISOLATION.md#outstanding-real-browser-acceptance)
+remain open. **Stop before permanent implementation or activation.**
 
 ## Worktree and verification
 
-- Stage changes cover App, ProjectFiles, SVGImporter, two workflow suites,
-  the stage report and this handover. Unrelated root README edit and untracked
-  `AGENTS.md`, `WARE_GEOMETRY_RD.md` and
+- Only the new audit and this handover belong to 3a.4. Unrelated root
+  README edit and untracked `AGENTS.md`, `WARE_GEOMETRY_RD.md` and
   `docs/STAGE_2C1D1B_OFFSET_ENGINE_PROPOSAL.md` remain untouched.
-- Focused 13 suites / 95 passed. Full 45 suites / 817 passed, one optional
-  reference skipped, 15 s Jest timeout. Changed-file lint, production build
-  and whitespace checks passed. Existing warnings are in the report.
-
-## Review point
-
-The [real-browser checks](STAGE_2C2B3A3_SESSION_ISOLATION.md#outstanding-real-browser-acceptance)
-for file handling, text undo and gestures remain open.
-Stop before performance architecture work or production activation.
-Compatibility, residual feedback and dense slider performance remain open.
+- Node and headless Chrome probes are recorded separately from acceptance.
+  Focused 13 suites / 298 passed. Full 45 suites / 817 passed, one optional
+  reference skipped, 15 s timeout. Local links, tables and whitespace checked.
+  No application build or changed-file lint for the documentation-only change.
