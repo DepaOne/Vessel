@@ -35,6 +35,10 @@ function orientation(a, b, c, diagnostics) {
   const exact = exactOrientation(a, b, c);
   return exact > BigInt(0) ? 1 : exact < BigInt(0) ? -1 : 0;
 }
+// Sign of the turn in the supplied doubles, before normalizing either edge.
+export function orderedTurnSign(a, b, c) {
+  return orientation(a, b, c, {});
+}
 function fraction(n, d) {
   // In this use 0 < n/d < 1. Scale independently to avoid BigInt->Number overflow.
   n = n < BigInt(0) ? -n : n;

@@ -5,6 +5,7 @@ const MAX_SLICE_BANDS = 10000;
 const MAX_SLICE_VISITS = 1000000;
 const MAX_COORDINATE = 1e100;
 const MACHINE_EPSILON = Number.EPSILON;
+const MIN_NORMAL = 2 ** -1022; // Smallest binary64 number with full relative precision.
 const MM3_PER_ML = 1000;
 const PI = Math.PI;
 
@@ -71,26 +72,20 @@ function validateContract(classification, lengthTolerance, relativeRoundoffToler
 }
 
 function xAtY(a, b, y) {
-    const fraction = (y - a.y) / (b.y - a.y);
-    return a.x + fraction * (b.x - a.x);
+    // Shared vertices must give exactly the same radius in either traversal.
+    if (y === a.y) return a.x;
+    if (y === b.y) return b.x;
+    const dy = b.y - a.y, dx = b.x - a.x;
+    return Math.abs(y - a.y) <= Math.abs(y - b.y)
+        ? a.x + (y - a.y) / dy * dx
+        : b.x + (y - b.y) / dy * dx;
 }
 
-function radiusAtBandEnd(vertices, edges, crossing, y) {
-    const edge = edges[crossing.edgeIndex];
-    return xAtY(vertices[edge.from], vertices[edge.to], y);
-}
-
-function uniqueSortedLevels(vertices, minY, maxY, upperY) {
-    const levels = [minY, upperY];
-    for (const point of vertices) if (point.y > minY && point.y < upperY) levels.push(point.y);
-    levels.sort((a, b) => a - b);
-    return levels.filter((level, index) => index === 0 || level !== levels[index - 1]);
-}
-
-function integrateBelow(vertices, edges, lowY, highY, maxBands, maxSliceVisits, lengthTolerance) {
-    if (highY <= lowY) return { ok: true, volumeMm3: 0, absoluteTerms: 0, bands: 0, intervals: 0, sliceVisits: 0 };
-    const levels = uniqueSortedLevels(vertices, lowY, highY, highY);
-    if (levels.length - 1 > maxBands) return { ok: false, reason: 'capacity-band-budget-exceeded' };
+// Brim and fill use the same complete vertex bands, even when a cut is just
+// one floating-point step from a vertex. Never merge distinct elevations.
+function createSweep(vertices, edges, maxBands) {
+    const levels = [...new Set(vertices.map(p => p.y))].sort((a, b) => a - b);
+    if (levels.length - 1 > maxBands) return null;
     const levelIndices = new Map(levels.map((level, index) => [level, index]));
     const starts = Array.from({ length: levels.length }, () => []);
     const ends = Array.from({ length: levels.length }, () => []);
@@ -98,21 +93,20 @@ function integrateBelow(vertices, edges, lowY, highY, maxBands, maxSliceVisits, 
         const edge = edges[index], a = vertices[edge.from], b = vertices[edge.to];
         if (a.y === b.y) continue;
         const low = Math.min(a.y, b.y), high = Math.max(a.y, b.y);
-        if (low >= highY || high <= lowY) continue;
-        const startIndex = levelIndices.get(low);
-        const endIndex = levelIndices.get(high) ?? levels.length - 1;
-        if (startIndex === undefined || startIndex >= levels.length - 1 || endIndex <= 0) continue;
-        starts[startIndex].push(index);
-        ends[endIndex].push(index);
+        starts[levelIndices.get(low)].push(index);
+        ends[levelIndices.get(high)].push(index);
     }
-    const active = new Set();
-    let volumeMm3 = 0, compensation = 0, absoluteTerms = 0, intervals = 0, sliceVisits = 0;
+    return { vertices, edges, levels, starts, ends };
+}
 
-    for (let band = 0; band < levels.length - 1; band++) {
-        const y0 = levels[band], y1 = levels[band + 1], deltaY = y1 - y0;
-        if (!(deltaY > 0)) continue;
-        const yMid = y0 + deltaY / 2;
-        if (!(yMid > y0 && yMid < y1)) return { ok: false, reason: 'unresolvable-height-band', bandIndex: band };
+function integrateBelow(sweep, highY, maxSliceVisits) {
+    const { vertices, edges, levels, starts, ends } = sweep;
+    if (highY > levels[levels.length - 1]) return { ok: false, reason: 'spill-above-cavity' };
+    const active = new Set();
+    let volumeMm3 = 0, compensation = 0, absoluteTerms = 0, intervals = 0, sliceVisits = 0, band = 0;
+
+    for (; levels[band] < highY; band++) {
+        const y0 = levels[band], y1 = levels[band + 1], deltaY = Math.min(highY, y1) - y0;
 
         for (const edgeIndex of ends[band]) active.delete(edgeIndex);
         for (const edgeIndex of starts[band]) active.add(edgeIndex);
@@ -120,34 +114,45 @@ function integrateBelow(vertices, edges, lowY, highY, maxBands, maxSliceVisits, 
         if (sliceVisits > maxSliceVisits) return { ok: false, reason: 'capacity-slice-work-budget-exceeded', bandIndex: band, sliceVisits };
         const crossings = [];
         for (const edgeIndex of active) {
-            const edge = edges[edgeIndex];
-            crossings.push({ edgeIndex, x: xAtY(vertices[edge.from], vertices[edge.to], yMid) });
+            const edge = edges[edgeIndex], a = vertices[edge.from], b = vertices[edge.to];
+            const x0 = xAtY(a, b, y0), x1 = xAtY(a, b, y1);
+            if (!Number.isFinite(x0) || !Number.isFinite(x1) || x0 < 0 || x1 < 0) {
+                return { ok: false, reason: 'invalid-radial-interval', bandIndex: band, edgeIndex };
+            }
+            crossings.push({ x0, x1 });
         }
-        crossings.sort((a, b) => a.x - b.x || a.edgeIndex - b.edgeIndex);
         if (crossings.length < 2 || crossings.length % 2 !== 0) return { ok: false, reason: 'unpaired-radial-intersections', bandIndex: band, crossingCount: crossings.length };
 
+        // Radius differences are affine. Consistent endpoint order with at
+        // least one strict inequality gives strict order throughout the open
+        // band, even if no representable interior y exists. Check gaps too.
+        crossings.sort((a, b) => a.x0 - b.x0 || a.x1 - b.x1);
+        for (let i = 1; i < crossings.length; i++) {
+            const a = crossings[i - 1], b = crossings[i];
+            if (a.x1 > b.x1 || (a.x0 === b.x0 && a.x1 === b.x1)) {
+                return { ok: false, reason: 'unresolved-radial-order', bandIndex: band, crossingIndex: i };
+            }
+        }
         for (let i = 0; i < crossings.length; i += 2) {
             const left = crossings[i], right = crossings[i + 1];
-            const left0 = radiusAtBandEnd(vertices, edges, left, y0);
-            const left1 = radiusAtBandEnd(vertices, edges, left, y1);
-            const right0 = radiusAtBandEnd(vertices, edges, right, y0);
-            const right1 = radiusAtBandEnd(vertices, edges, right, y1);
-            const width0 = right0 - left0, width1 = right1 - left1;
-            const sum0 = right0 + left0, sum1 = right1 + left1;
-            const midLeft = (left0 + left1) / 2, midRight = (right0 + right1) / 2;
-            const widthMid = midRight - midLeft, sumMid = midRight + midLeft;
-            if ([left0, left1, right0, right1].some(value => !Number.isFinite(value)) ||
-                widthMid < -lengthTolerance || width0 < -lengthTolerance || width1 < -lengthTolerance) {
-                return { ok: false, reason: 'invalid-radial-interval', bandIndex: band, intervalIndex: i / 2 };
+            const width0 = right.x0 - left.x0, sum0 = right.x0 + left.x0;
+            let width1 = right.x1 - left.x1, sum1 = right.x1 + left.x1;
+            if (highY < y1) {
+                // Interpolate width directly. Subtracting the two radii at
+                // the cut can lose a narrow annulus when both round alike.
+                const lower = (y1 - highY) / (y1 - y0), upper = deltaY / (y1 - y0);
+                width1 = lower * width0 + upper * width1;
+                sum1 = lower * sum0 + upper * sum1;
             }
             // For line segments, width(y) and radiusSum(y) are linear within this
             // vertex-bounded band; Simpson's rule integrates their quadratic product
             // exactly. This avoids subtracting two large squared-radius integrals.
-            const radialIntegral = deltaY / 6 * (width0 * sum0 + 4 * widthMid * sumMid + width1 * sum1);
-            if (!Number.isFinite(radialIntegral) || radialIntegral < -lengthTolerance * Math.max(sum0, sum1, 1) * deltaY) {
+            const widthMid = (width0 + width1) / 2, sumMid = (sum0 + sum1) / 2;
+            const radialIntegral = deltaY * (width0 * sum0 + 4 * widthMid * sumMid + width1 * sum1) / 6;
+            if (!Number.isFinite(radialIntegral) || radialIntegral < MIN_NORMAL) {
                 return { ok: false, reason: 'invalid-slice-integral', bandIndex: band, intervalIndex: i / 2 };
             }
-            const term = PI * Math.max(0, radialIntegral);
+            const term = PI * radialIntegral;
             const adjusted = term - compensation;
             const next = volumeMm3 + adjusted;
             compensation = (next - volumeMm3) - adjusted;
@@ -156,7 +161,12 @@ function integrateBelow(vertices, edges, lowY, highY, maxBands, maxSliceVisits, 
             intervals++;
         }
     }
-    return { ok: true, volumeMm3, absoluteTerms, bands: levels.length - 1, intervals, sliceVisits };
+    // The relative roundoff model assumes normal results. Only a fill at
+    // the floor (no intervals) can legitimately convert to zero mL.
+    if (intervals && volumeMm3 / MM3_PER_ML < MIN_NORMAL) {
+        return { ok: false, reason: 'capacity-volume-underflow' };
+    }
+    return { ok: true, volumeMm3, absoluteTerms, bands: band, intervals, sliceVisits };
 }
 
 /**
@@ -179,7 +189,9 @@ export function calculateOrderedCavityCapacity(classification, options = {}) {
 
     const { vertices, edges, minY, spill } = contract;
     if (!Number.isSafeInteger(maxSliceVisits) || maxSliceVisits < 1 || maxSliceVisits > MAX_SLICE_VISITS) return failure('invalid-input', 'invalid-request', inputSection);
-    const brim = integrateBelow(vertices, edges, minY, spill, maxBands, maxSliceVisits, lengthTolerance);
+    const sweep = createSweep(vertices, edges, maxBands);
+    if (!sweep) return failure('incomplete', 'capacity-band-budget-exceeded', inputSection);
+    const brim = integrateBelow(sweep, spill, maxSliceVisits);
     if (!brim.ok) return failure('incomplete', brim.reason, inputSection, brim);
     const roundoffEstimateMm3 = 32 * MACHINE_EPSILON * Math.max(1, brim.bands + brim.intervals) * brim.absoluteTerms;
     const relativeRoundoffEstimate = brim.volumeMm3 > 0 ? roundoffEstimateMm3 / brim.volumeMm3 : 0;
@@ -191,7 +203,7 @@ export function calculateOrderedCavityCapacity(classification, options = {}) {
     if (Object.prototype.hasOwnProperty.call(options, 'fillHeight')) {
         if (!Number.isFinite(options.fillHeight)) return failure('invalid-input', 'invalid-fill-height', inputSection);
         const heightUsed = Math.min(spill, Math.max(minY, options.fillHeight));
-        const partial = integrateBelow(vertices, edges, minY, heightUsed, maxBands, maxSliceVisits, lengthTolerance);
+        const partial = integrateBelow(sweep, heightUsed, maxSliceVisits);
         if (!partial.ok) return failure('incomplete', partial.reason, inputSection, partial);
         fill = {
             state: 'resolved',

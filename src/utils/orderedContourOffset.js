@@ -5,7 +5,7 @@ export const OFFSET_SEGMENT_EPSILON = 1e-8;
 export const OFFSET_PARALLEL_EPSILON = 1e-8;
 export const DEFAULT_MITER_LIMIT = 4;
 // Relative roundoff budget for translated positions and line residuals.
-const RELATIVE_OFFSET_EPSILON = 1e-8;
+export const RELATIVE_OFFSET_EPSILON = 1e-8;
 const finitePoint = p => p && Number.isFinite(p.x) && Number.isFinite(p.y);
 const dot = (a, b) => a.x * b.x + a.y * b.y;
 

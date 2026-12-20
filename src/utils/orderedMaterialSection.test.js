@@ -202,3 +202,63 @@ it('rejects sparse/nonfinite inputs and invalid options safely', () => {
   expect(construct(cylinder, 2, { miterLimit: NaN }).status).toBe('invalid-input');
   expect(construct(cylinder, 2, { absoluteTolerance: -1 }).status).toBe('invalid-input');
 });
+
+it.each([1, 3, 3 - 1e-9])('trims a wall split at y=%s against the actual offset corner', y => {
+  const source = pts([[0, 0], [32, 0], [32, y], [32, 60]]);
+  const section = construct(source, 3);
+  assertSupported(section, source);
+  expect(section.interiorProfile).toEqual(pts([[0, 3], [29, 3], [29, 60]]));
+  expect(section.rawOffset.points).toEqual(pts([[0, 3], [29, 3], [29, y], [29, 60]]));
+  expect(section.section.material.boundary.edges.map(e => e.sourceSegmentIndex))
+    .toEqual([0, 1, 2, null, 2, 0, null]);
+});
+
+it('keeps a forward split and distinguishes an unresolved tiny edge from a true overrun', () => {
+  const source = pts([[0, 0], [32, 0], [32, 1], [32, 60]]);
+  const thin = construct(source, 0.5);
+  assertSupported(thin, source);
+  expect(thin.interiorProfile).toEqual(thin.rawOffset.points);
+  const small = construct(source, 1 - 1e-9);
+  expect(small.status).toBe('unsupported');
+  expect(small.section.exterior.state).toBe('valid');
+  expect(small.section.material.boundary).toBeNull();
+});
+
+it('assigns a corner landing exactly on a later split to the surviving wall edge', () => {
+  const source = pts([[0, 0], [32, 0], [32, 1], [32, 2], [32, 3], [32, 4], [32, 60]]);
+  const result = construct(source, 3);
+  assertSupported(result, source);
+  expect(result.interiorProfile).toEqual(pts([[0, 3], [29, 3], [29, 4], [29, 60]]));
+  expect(result.section.material.boundary.edges.filter(e => e.role === 'interior')
+    .map(e => e.sourceSegmentIndex)).toEqual([5, 4, 0]);
+});
+
+it.each([22, 12])('preserves a straight taper to radius %s despite a rounded raw crossing', x => {
+  const source = pts([[0, 0], [32, 0], [32 + (x - 32) / 20, 3], [x, 60]]);
+  const split = construct(source, 3);
+  const whole = construct([source[0], source[1], source[3]], 3);
+  assertSupported(split, source);
+  expect(split.section.diagnostics.initialOffsetTrim).toMatchObject({ collinear: true, firstWallSegment: 2 });
+  expect(split.interiorProfile).toHaveLength(whole.interiorProfile.length);
+  split.interiorProfile.forEach((p, i) => closePoint(p, whole.interiorProfile[i]));
+  expect(split.clearance.minimumDistance).toBeCloseTo(3, 10);
+});
+
+it.each([31, 32 - 1e-9])('does not cut through a second converging corner on a wall to radius %s', x => {
+  const source = pts([[0, 0], [32, 0], [32, 1], [x, 60]]);
+  const result = construct(source, 3);
+  expect(result.status).toBe('unsupported');
+  expect(result.section.diagnostics.reason).toBe('raw-offset-topology-unresolved');
+  expect(result.section.exterior.profile).toEqual(source);
+  expect(result.section.material.boundary).toBeNull();
+});
+
+it('retains budget and non-local clearance failures after a short first wall edge', () => {
+  const source = pts([[0, 0], [10, 0], [10, 1], [10, 20], [2, 20], [2, 5]]);
+  const budget = construct(source, 3, { maxPairTests: 1 });
+  expect(budget.status).toBe('incomplete');
+  const result = construct(source, 3);
+  expect(result.section.diagnostics.reason).toBe('interior-clearance-violation');
+  expect(result.clearance.minimumDistance).toBe(2);
+  expect(result.section.material.boundary).toBeNull();
+});

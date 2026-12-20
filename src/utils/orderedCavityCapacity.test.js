@@ -85,6 +85,82 @@ it('integrates multiple radial intervals through a non-monotonic cavity slice', 
     expect(result.brimMl).toBeCloseTo(83 * PI / 1000, 12);
 });
 
+// One step below a positive power of two is half an EPSILON times that power.
+// Isolate the first slab with fillHeight so even a tiny lost volume is observable.
+it.each([
+    [2, 1, 1],
+    [2, 2, 1],
+    [2 ** -6, 1, 1 / 64],
+    [2 ** 19, 1, 64]
+])('integrates a thin frustum ending at %d mm, %d steps deep, scale %d', (top, steps, scale) => {
+    const low = top - steps * top * Number.EPSILON / 2;
+    const spill = top + 32 * scale;
+    const r = 5 * scale;
+    const input = classified([[0, low], [r, low], [2 * r, top], [2 * r, spill], [0, spill]],
+        ['material-interface', 'material-interface', 'material-interface', 'spill-opening', 'symmetry-axis'], spill);
+    const result = calculate(input, { fillHeight: top });
+    const first = frustum(r, 2 * r, top - low);
+    const total = first + PI * (2 * r) ** 2 * (spill - top);
+    expect(result.status).toBe('resolved');
+    expect(result.stats.bands).toBe(2);
+    expect(result.fill.volumeMl / (first / 1000)).toBeCloseTo(1, 13);
+    expect(result.brimMl / (total / 1000)).toBeCloseTo(1, 13);
+    expect(result.section.capacity.usableMl).toBeNull();
+    expect(calculate(input, { maxSliceBands: 1 }).brimMl).toBeNull();
+});
+
+it('preserves parity when two intervals open from points in a single floating-point step', () => {
+    const low = 2 - Number.EPSILON, top = 2;
+    const input = classified([[0, low], [4, top], [8, low], [12, top], [12, 20], [0, 20]],
+        ['material-interface', 'material-interface', 'material-interface', 'material-interface',
+            'spill-opening', 'symmetry-axis'], 20);
+    const result = calculate(input, { fillHeight: top });
+    const h = top - low;
+    const expected = frustum(0, 4, h) + frustum(8, 12, h) - frustum(8, 4, h);
+    expect(result.status).toBe('resolved');
+    expect(result.stats).toMatchObject({ bands: 2, radialIntervals: 3, sliceVisits: 6 });
+    expect(result.fill.volumeMl / (expected / 1000)).toBeCloseTo(1, 13);
+    expect(calculate(input, { maxSliceVisits: 5 }).brimMl).toBeNull();
+});
+
+it('integrates a fill cut one floating-point step above a cylindrical floor', () => {
+    const input = classified([[0, 1], [10, 1], [10, 20], [0, 20]],
+        ['material-interface', 'material-interface', 'spill-opening', 'symmetry-axis'], 20);
+    const result = calculate(input, { fillHeight: 1 + Number.EPSILON });
+    expect(result.status).toBe('resolved');
+    expect(result.fill.volumeMl / (PI * 100 * Number.EPSILON / 1000)).toBeCloseTo(1, 13);
+});
+
+it('preserves a thin annular fill whose two cut radii round to the same coordinate', () => {
+    const input = classified([[0, 5], [8, 1], [16, 5], [16, 20], [0, 20]],
+        ['material-interface', 'material-interface', 'material-interface', 'spill-opening', 'symmetry-axis'], 20);
+    // At height h above the trough, radii 8 ± 2h enclose an area of 64πh.
+    const h = Number.EPSILON;
+    const result = calculate(input, { fillHeight: 1 + h });
+    expect(result.status).toBe('resolved');
+    expect(result.fill.volumeMl / (32 * PI * h ** 2 / 1000)).toBeCloseTo(1, 13);
+});
+
+it.each([Number.MIN_VALUE, 1e-322, 1e-306])('rejects underflow in a positive slice of height %d mm', fillHeight => {
+    const input = classified([[0, 0], [1, 0], [1, 20], [0, 20]],
+        ['material-interface', 'material-interface', 'spill-opening', 'symmetry-axis'], 20);
+    expect(calculate(input, { fillHeight })).toMatchObject({
+        status: 'incomplete', brimMl: null, fill: { state: 'unavailable', volumeMl: null }
+    });
+});
+
+it('keeps unresolved radial order and insufficient coordinate precision unavailable', () => {
+    // A malformed classification claims two crossing edges bound separate intervals.
+    const crossing = classified([[0, 0], [10, 1], [4, 0], [8, 1], [12, 20], [0, 20]],
+        ['material-interface', 'material-interface', 'material-interface', 'material-interface',
+            'spill-opening', 'symmetry-axis'], 20);
+    const large = classified([[0, 1e6], [10, 1e6], [10, 1e6 + 20], [0, 1e6 + 20]],
+        ['material-interface', 'material-interface', 'spill-opening', 'symmetry-axis'], 1e6 + 20);
+    expect(calculate(crossing)).toMatchObject({ status: 'incomplete', brimMl: null });
+    expect(calculate(large)).toMatchObject({ status: 'incomplete', brimMl: null,
+        diagnostics: { reason: 'coordinate-resolution-exceeds-tolerance' } });
+});
+
 it('uses classified physical spill rather than terminal or maximum source height', () => {
     const source = points([[0, 0], [32, 0], [32, 60], [24, 60], [24, 40], [16, 40], [16, 55]]);
     const material = constructOrderedMaterialSection(source, 1);

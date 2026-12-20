@@ -2,6 +2,7 @@ import { exteriorMeasurements } from './orderedExternalProfile';
 import { offsetOrderedContour, OFFSET_SEGMENT_EPSILON } from './orderedContourOffset';
 import { analyzeOrderedContourIntersections } from './orderedContourIntersections';
 import { analyzeOrderedContourClearance } from './orderedContourClearance';
+import { initialOffsetTrim } from './orderedOffsetCorner';
 
 export const MAX_MATERIAL_SECTION_POINTS = 5000;
 const copy = p => ({ x: p.x, y: p.y });
@@ -84,22 +85,25 @@ export function constructOrderedMaterialSection(source, thickness, options = {})
   if (raw.status !== 'generated') return fail(raw.status === 'invalid-input' ? 'invalid-input' : 'unsupported', 'raw-offset-unresolved', { diagnostics: raw.diagnostics });
   const rawCheck = analyzeOrderedContourIntersections(raw.points, intersectionOptions);
   if (!rawCheck.complete) return fail('incomplete', 'raw-offset-analysis-incomplete', { analysis: rawCheck });
-  if (rawCheck.intersections.length || rawCheck.degenerates.length) return fail('unsupported', 'raw-offset-topology-unresolved', { analysis: rawCheck });
+  const trim = initialOffsetTrim(source, raw, rawCheck, thickness, options.miterLimit);
+  if (!trim && (rawCheck.intersections.length || rawCheck.degenerates.length)) return fail('unsupported', 'raw-offset-topology-unresolved', { analysis: rawCheck });
 
   // A first-segment negative-x overshoot is a supported axis termination only.
   // Every subsequent point must remain strictly on the radial half-plane.
   if (raw.points.slice(1).some(p => p.x <= OFFSET_SEGMENT_EPSILON)) return fail('unsupported', 'interior-axis-crossing-or-contact');
-  for (let i = 0; i < raw.points.length - 1; i++) {
-    const a = raw.points[i], b = raw.points[i + 1], tangent = raw.segments[i].tangent;
+  const path = trim ? [raw.points[0], trim.point, ...raw.points.slice(trim.firstWallSegment + 1)] : raw.points;
+  const sourceIndex = i => trim && i > 0 ? trim.firstWallSegment + i - 1 : i;
+  for (let i = 0; i < path.length - 1; i++) {
+    const a = path[i], b = path[i + 1], tangent = raw.segments[sourceIndex(i)].tangent;
     if ((b.x - a.x) * tangent.x + (b.y - a.y) * tangent.y <= OFFSET_SEGMENT_EPSILON) {
-      return fail('unsupported', 'offset-segment-collapsed-or-reversed', { segmentIndex: i });
+      return fail('unsupported', 'offset-segment-collapsed-or-reversed', { segmentIndex: sourceIndex(i) });
     }
   }
   const firstTangent = raw.segments[0].tangent;
   if (firstTangent.x <= 1e-8) return fail('unsupported', 'axis-start-nearly-vertical');
   const axisPoint = { x: 0, y: source[0].y + thickness / firstTangent.x };
   if (!Number.isFinite(axisPoint.y) || axisPoint.y <= source[0].y) return fail('unsupported', 'axis-connection-unresolved');
-  const interior = [axisPoint, ...raw.points.slice(1).map(copy)];
+  const interior = [axisPoint, ...path.slice(1).map(copy)];
   result.axisConnection = {
     policy: 'first-offset-line-to-axis',
     operation: raw.points[0].x < 0 ? 'trim' : raw.points[0].x > 0 ? 'extend' : 'unchanged',
@@ -138,7 +142,7 @@ export function constructOrderedMaterialSection(source, thickness, options = {})
   const edges = vertices.map((_, i) => ({
     from: i, to: (i + 1) % vertices.length,
     role: i < n - 1 ? 'exterior' : i === n - 1 ? 'rim-closure' : i === vertices.length - 1 ? 'axis-closure' : 'interior',
-    sourceSegmentIndex: i < n - 1 ? i : i >= n && i < vertices.length - 1 ? vertices.length - i - 2 : null
+    sourceSegmentIndex: i < n - 1 ? i : i >= n && i < vertices.length - 1 ? sourceIndex(vertices.length - i - 2) : null
   }));
   result.status = 'supported';
   result.interiorProfile = interior;
@@ -150,6 +154,7 @@ export function constructOrderedMaterialSection(source, thickness, options = {})
   };
   section.diagnostics = {
     classification: 'resolved', reason: null,
+    ...(trim && { initialOffsetTrim: trim }),
     scope: 'simple planar material section only; cavity, capacity and mesh validity remain unavailable'
   };
   return result;
