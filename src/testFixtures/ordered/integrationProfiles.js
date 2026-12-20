@@ -40,6 +40,36 @@ export function smoothWaist(z) {
   return design;
 }
 
+// Stage 3a.5 physical bounds controls. Keep the authored coordinates independent
+// of the dimensions used to construct each instance.
+const shoulder = [[0, 0], [20, 0], [20, 60], [40, 60]];
+const measurementProfiles = {
+  flare: [[0, 0], [32, 0], [40, 60]],
+  downWall: [...shoulder, [40, 20]],
+  lowerReturn: [...shoulder, [40, 0], [30, 0]],
+  slopingReturn: [...shoulder, [30, 0]],
+  shelf: [...shoulder, [40, 3], [30, 3]],
+  wideFoot: [[0, 0], [43, 0], [43, 10], [20, 10], [20, 60], [40, 60], [40, 25]],
+  twoCrests: [[0, 0], [10, 0], [10, 60], [20, 60], [30, 40], [40, 57], [50, 40]]
+};
+
+export function measurementDesign(name, dimensions = {}, editable = false) {
+  const points = measurementProfiles[name].map(([x, y]) => ({ x, y }));
+  const design = editable ? editableDesign(points) : sampleDesign(points);
+  design.dimensions = { ...design.dimensions, diameter: 2 * Math.max(...points.map(p => p.x)), ...dimensions };
+  return design;
+}
+
+export function bowlDesign(count, editable = false) {
+  const points = Array.from({ length: count }, (_, i) => {
+    const u = i / (count - 1);
+    return { x: 40 * u, y: 40 * u * u };
+  });
+  const design = editable ? editableDesign(points) : sampleDesign(points);
+  design.dimensions = { ...design.dimensions, diameter: 80, thickness: 2 };
+  return design;
+}
+
 // Independent check on a classified CCW polygon. Descending edges subtract.
 export function signedVolumeMl({ vertices, edges }) {
   return Math.PI / 3000 * edges.reduce((sum, { from, to }) => {

@@ -8,6 +8,8 @@ import { getCustomProfileInterior } from '../utils/customProfileCapacity';
 import { getRevolvedProfileVolumeMl } from '../utils/revolvedProfileVolume';
 import { validateEditorModel } from '../utils/editableProfile';
 import { getFilledVolumeMl } from '../utils/vesselCapacity';
+import { profileBounds } from './measurementExtrema';
+import { measurePhysicalGeometry } from './physicalMeasurements';
 
 const pending = () => ({ status: 'not-evaluated', reason: 'upstream-stage-unavailable' });
 const validPoints = (points, minimum) => Array.isArray(points) && points.length >= minimum &&
@@ -18,16 +20,8 @@ const validEditor = editor => editor && Array.isArray(editor.anchors) &&
         (!a.c2 || (Number.isFinite(a.c2.x) && Number.isFinite(a.c2.y)))) && validateEditorModel(editor);
 const invalidOptions = value => value !== undefined && (!value || typeof value !== 'object' || Array.isArray(value));
 
-function bounds(points) {
-    if (!points.length) return null;
-    return points.reduce((result, point) => ({
-        minX: Math.min(result.minX, point.x), maxX: Math.max(result.maxX, point.x),
-        minY: Math.min(result.minY, point.y), maxY: Math.max(result.maxY, point.y)
-    }), { minX: Infinity, maxX: -Infinity, minY: Infinity, maxY: -Infinity });
-}
-
 function prepareOrderedSource(profile) {
-    let points, sourceEdgeProvenance;
+    let points, sourceEdgeProvenance, drawingBounds;
     if (profile.kind === 'sampled') {
         points = profile.points;
     } else if (profile.legacySamples) {
@@ -35,18 +29,19 @@ function prepareOrderedSource(profile) {
     } else {
         const editor = validEditor(profile.editor);
         const sampled = editor ? sampleOrderedEditorGeometry(editor.anchors, editor.segments) : null;
+        drawingBounds = profileBounds(sampled?.points);
         points = sampled ? normalizeExterior(sampled.points, 'svg') : null;
         sourceEdgeProvenance = sampled?.edgeProvenance.map(edge => ({ kind: 'bezier-edge', ...edge }));
     }
     if (!validPoints(points, 3)) {
         return { error: { status: 'invalid-input', reason: 'source-sampling-unavailable' } };
     }
-    const sourceBounds = exteriorMeasurements(points);
-    if (!(sourceBounds.relative.absoluteHeight > 0) || !(sourceBounds.diameter > 0) ||
-        !Number.isFinite(sourceBounds.relative.absoluteHeight) || !Number.isFinite(sourceBounds.diameter)) {
+    const bounds = drawingBounds ?? profileBounds(points);
+    const height = bounds.maxY - bounds.minY, diameter = 2 * bounds.maxX;
+    if (!(height > 0) || !(diameter > 0) || !Number.isFinite(height) || !Number.isFinite(diameter)) {
         return { error: { status: 'invalid', reason: 'degenerate-bounds' } };
     }
-    return { points, sourceEdgeProvenance: sourceEdgeProvenance ?? points.slice(1).map((_, index) => ({
+    return { points, bounds, sourceEdgeProvenance: sourceEdgeProvenance ?? points.slice(1).map((_, index) => ({
         kind: 'sampled-edge', sourceSegmentIndex: index, sourcePointIndices: [index, index + 1]
     })) };
 }
@@ -63,16 +58,30 @@ export function createTrialDerivation(base, options = {}) {
     const statusOf = ({ status, reason }) => ({ status, reason });
     return patch => {
         const dimensions = { ...base.dimensions, ...patch };
-        const result = derive({ ...base, dimensions }, options, source);
+        const result = derive({ ...base, dimensions }, options, source, true);
         return {
             interpretation: result.interpretation, capacity: result.capacity,
+            physicalMeasurements: result.physicalMeasurements,
             exterior: statusOf(result.exterior), material: statusOf(result.material),
             cavity: statusOf(result.cavity)
         };
     };
 }
 
-function derive(design, options, source) {
+// Project every exit, including partial failures, before dropping trial data.
+function derive(design, options, source, compact = false) {
+    const result = construct(design, options, source);
+    result.physicalMeasurements = measurePhysicalGeometry(result, design, source.bounds, options, compact);
+    // The historical raw bounds remain available to the drawing adapter.
+    // Both projections use the same scan of the actual material vertices.
+    if (result.material.profile || 'boundary' in result.material) {
+        const { generated, material } = result.physicalMeasurements;
+        result.material.bounds = generated ? generated.bounds : material.bounds;
+    }
+    return result;
+}
+
+function construct(design, options, source) {
     const result = {
         interpretation: 'unknown', exterior: pending(), material: pending(), cavity: pending(),
         opening: { ...pending(), height: null }, spill: { ...pending(), height: null },
@@ -106,6 +115,7 @@ function derive(design, options, source) {
             result.exterior = { status: 'invalid-input', reason: 'legacy-profile-unavailable' };
             return result;
         }
+        if (points && !source.points) source.bounds = profileBounds(points);
         source.points = points;
         const legacy = profile.kind === 'default'
             ? createDefaultCupProfile(height, diameter, thickness, rimRadius)
@@ -117,10 +127,7 @@ function derive(design, options, source) {
             return result;
         }
         result.exterior = { status: 'legacy', profile: outline, measurements: { height, diameter } };
-        result.material = {
-            status: 'legacy', profile: profile.kind === 'default' ? legacy.points : legacy.latheProfile,
-            bounds: bounds(profile.kind === 'default' ? legacy.points : legacy.latheProfile)
-        };
+        result.material = { status: 'legacy', profile: profile.kind === 'default' ? legacy.points : legacy.latheProfile };
         result.cavity = { status: 'legacy', profile: inner };
         const brimMl = getRevolvedProfileVolumeMl(inner);
         const usableMl = Number.isFinite(dimensions.fillLevel) && dimensions.fillLevel >= 1 && dimensions.fillLevel <= 100
@@ -238,7 +245,7 @@ function derive(design, options, source) {
     }
     result.material = {
         status: material.status, reason: material.section.material.reason,
-        boundary: materialBoundary, bounds: bounds(material.section.material.boundary?.vertices || [])
+        boundary: materialBoundary
     };
     if (material.status !== 'supported') return result;
 

@@ -1,7 +1,9 @@
 import { createGeometryOwner, createSolverCandidateEvaluator } from './geometryOwnership';
 import { deriveDesignGeometry } from './deriveDesignGeometry';
-import { selectDrawableGeometry, selectGeometryMeasurements, selectGeometryAvailability, selectWorkingVolume, selectVisualFillGeometry } from './geometrySelectors';
+import { selectDrawableGeometry, selectGeometryMeasurements, selectGeometryAvailability,
+  selectPhysicalMeasurements, selectWorkingVolume, selectVisualFillGeometry } from './geometrySelectors';
 import { validProfiles, invalidProfiles } from '../testFixtures/ordered/profiles';
+import { inward, measurementDesign, sampleDesign, smoothWaist } from '../testFixtures/ordered/integrationProfiles';
 
 const design = () => ({ id: 'one', profile: { id: 'profile', kind: 'sampled', sectionKind: 'complete-exterior', points: validProfiles.cylinder },
   dimensions: { height: 59, diameter: 92, thickness: 2, rimRadius: 0, fillLevel: 90, volume: 100 }, preferences: {}, material: {} });
@@ -62,6 +64,11 @@ test('invalid transient drafts retain explicitly stale geometry without current 
     owner.publish({ ...d, profile: { ...d.profile, points: invalidProfiles.selfIntersection } });
     const invalid = owner.evaluate();
     expect(invalid.measurements).toBeNull(); expect(invalid.preview.measurements).toBeNull();
+    expect(invalid.preview.physicalMeasurements).toBeNull();
+    expect(selectPhysicalMeasurements(invalid.preview)).toBeNull();
+    expect(invalid.physicalMeasurements.exterior.available).toBe(false);
+    expect(invalid.physicalMeasurements.material.height).toBeNull();
+    expect(invalid.workingVolume.achievedWorkingMl).toBeNull();
     expect(invalid.preview.freshness).toBe(context === 'draft' ? 'retained' : 'unavailable');
     expect(invalid.preview.geometry).toBe(context === 'draft' ? first.geometry : null);
     expect(invalid.preview.sourceRevision).toBe(context === 'draft' ? first.snapshot.revision : null);
@@ -69,6 +76,10 @@ test('invalid transient drafts retain explicitly stale geometry without current 
     const exterior = owner.evaluate();
     expect(exterior.preview.freshness).toBe('current');
     expect(exterior.preview.drawable.kind).toBe('exterior');
+    expect(exterior.preview.physicalMeasurements).toBe(exterior.physicalMeasurements);
+    expect(Object.isFrozen(exterior.preview.drawable.bounds)).toBe(true);
+    expect(exterior.physicalMeasurements.exterior.height).toBe(59);
+    expect(exterior.physicalMeasurements.material.standingY).toBeNull();
     expect(exterior.workingVolume.brimMl).toBeNull();
     owner.publish(d); expect(owner.evaluate().preview.drawable.kind).toBe('material');
   }
@@ -119,6 +130,110 @@ test('incomplete analysis does not borrow an older preview or imply capacity ava
   owner.publish(change(d, { height: 80 }));
   const next = owner.evaluate();
   expect(next.preview.freshness).toBe('unavailable');
+  expect(selectPhysicalMeasurements(next.geometry)).toBeNull();
+  expect(next.preview.physicalMeasurements).toBeNull();
   expect(next.workingVolume.targetWorkingMl).toBeNull();
   expect(selectGeometryAvailability(next.geometry).exterior.available).toBe(false);
+});
+
+test('a target-only publication reuses physical evidence while reading the latest requested Volume', () => {
+  const source = measurementDesign('lowerReturn'), derive = jest.fn(deriveDesignGeometry);
+  const owner = createGeometryOwner('current', derive);
+  owner.publish(source);
+  const first = owner.evaluate(), m = first.physicalMeasurements;
+  expect(selectPhysicalMeasurements(first.geometry)).toBe(m);
+  expect(first.preview.physicalMeasurements).toBe(m);
+  expect(m).toMatchObject({
+    measurementVersion: 1, interpretation: 'complete-exterior',
+    construction: { height: 60, diameter: 80, thickness: 3, rimRadius: 0 },
+    exterior: { height: 60, diameter: 80 }, material: { height: 66, diameter: 86, standingY: -3 }
+  });
+  const achieved = first.geometry.capacity.brimMl * 0.9;
+  expect(m.capacity.workingMl).toBe(achieved);
+  owner.publish(change(source, { volume: 222 }));
+  const next = owner.evaluate();
+  expect(next.physicalMeasurements).toBe(m);
+  for (const item of [next, next.preview, next.preview.drawable, next.measurements, next.workingVolume,
+    next.snapshot.design.dimensions, next.geometry.material.boundary.edges, m.material.extrema.highest]) {
+    expect(Object.isFrozen(item)).toBe(true);
+  }
+  expect(first.workingVolume).toMatchObject({ requestedWorkingMl: 100, achievedWorkingMl: achieved });
+  expect(next.workingVolume).toMatchObject({ requestedWorkingMl: 222, achievedWorkingMl: achieved });
+  expect(derive).toHaveBeenCalledTimes(1);
+});
+
+test('measurement evidence follows segment identities, analysis options and the publication session', () => {
+  const source = measurementDesign('flare', {}, true), owner = createGeometryOwner('current');
+  owner.publish(source);
+  const first = owner.evaluate().physicalMeasurements;
+  expect(first.material.extrema.widest).toHaveLength(1);
+  expect(Object.isFrozen(first.material.extrema.widest)).toBe(true);
+  const segment = source.profile.editor.segments[1];
+  expect(Object.isFrozen(segment)).toBe(false);
+  segment.id = 'new-wall';
+  owner.publish(source);
+  const renamed = owner.evaluate().physicalMeasurements;
+  expect(renamed).not.toBe(first);
+  expect(renamed.material.bounds).toEqual(first.material.bounds);
+  expect(first.material.extrema.widest[0].first.incoming.authoredSource.sourceSegmentId).toBe('s1');
+  expect(renamed.material.extrema.widest[0].first.incoming.authoredSource.sourceSegmentId).toBe('new-wall');
+  owner.publish(source, { options: { capacity: { maxSliceVisits: 1 } } });
+  const limited = owner.evaluate().physicalMeasurements;
+  expect(limited.capacity.workingMl).toBeNull();
+  expect(limited.material.bounds).toEqual(renamed.material.bounds);
+  expect(limited.spill.z).toBe(renamed.spill.z);
+  owner.publish(source, { sessionId: 'reopened', options: { capacity: { maxSliceVisits: 1 } } });
+  expect(owner.evaluate().physicalMeasurements).not.toBe(limited);
+  expect(first.capacity.workingMl).toBeGreaterThan(0);
+});
+
+// Compact trials discard traversal and runs. Compare each shared quantity
+// against a fresh derivation to catch accidental reuse across patches.
+function scalarMeasurements(m) {
+  const size = ({ available, reason, height, diameter, bounds, support, widestY, widestZ }) =>
+    ({ available, reason, height, diameter, bounds, support, widestY, widestZ });
+  const elevation = ({ available, reason, y, z }) => ({ available, reason, y, z });
+  return {
+    measurementVersion: m.measurementVersion, interpretation: m.interpretation, construction: m.construction,
+    exterior: size(m.exterior), material: size(m.material), standingY: m.material.standingY,
+    terminal: elevation(m.terminal), terminalRadius: m.terminal.radius,
+    opening: elevation(m.opening), openingRadius: m.opening.radius, spill: elevation(m.spill),
+    capacity: m.capacity, generated: m.generated
+  };
+}
+
+test.each([
+  ['return', measurementDesign('lowerReturn', {}, true), {}],
+  ['precise flare', measurementDesign('flare', { height: 99.76019292023437 }), {}],
+  ['curved waist', smoothWaist(6), {}],
+  ['disjoint widest runs', measurementDesign('wideFoot'), {}],
+  ['default', { ...design(), profile: { kind: 'default' } }, {}],
+  ['historical wall', { ...design(), profile: { kind: 'sampled', points: validProfiles.cylinder } }, {}],
+  ['ambiguous crest', sampleDesign(inward(0, 1e-9)), {}],
+  ['integration limit', measurementDesign('flare'), { capacity: { maxSliceVisits: 1 } }],
+  ['invalid source', sampleDesign(invalidProfiles.selfIntersection), {}]
+])('%s gives the same measurements for current, draft, full and compact candidates', (_, base, options) => {
+  const current = createGeometryOwner('current'), draft = createGeometryOwner('draft');
+  current.publish(base, { options });
+  const original = current.evaluate();
+  const evaluate = createSolverCandidateEvaluator(base, { options });
+  const compact = createSolverCandidateEvaluator(base, { options, measurementsOnly: true });
+  for (const patch of [{ height: 100, volume: 225 }, { rimRadius: 1 }, { fillLevel: 80 }, {}]) {
+    const design = change(base, patch);
+    draft.publish(design, { options });
+    const full = evaluate(patch), trial = compact(patch);
+    const expected = deriveDesignGeometry(design, options).physicalMeasurements;
+    expect(draft.evaluate().physicalMeasurements).toEqual(expected);
+    expect(full.physicalMeasurements).toEqual(expected);
+    expect(trial.physicalMeasurements).toBe(trial.geometry.physicalMeasurements);
+    expect(scalarMeasurements(trial.physicalMeasurements)).toEqual(scalarMeasurements(expected));
+    expect(Object.isFrozen(trial.physicalMeasurements.material)).toBe(true);
+    expect(trial.geometry.material.boundary).toBeUndefined();
+    expect(trial.physicalMeasurements.material.extrema).toBeUndefined();
+    expect(trial.physicalMeasurements.exterior.extrema).toBeUndefined();
+    expect(trial.workingVolume).toEqual(full.workingVolume);
+    expect(trial.workingVolume.requestedWorkingMl).toBe(design.dimensions.volume);
+  }
+  expect(current.evaluate()).toBe(original);
+  expect(draft.evaluate().physicalMeasurements).toEqual(original.physicalMeasurements);
 });

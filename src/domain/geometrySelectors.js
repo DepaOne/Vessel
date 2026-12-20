@@ -20,6 +20,8 @@ export function selectDrawableGeometry(result) {
   return null;
 }
 
+// Existing drawing adapter uses the authored/nominal sizes. Keep this
+// compatibility projection separate until coordinated consumer migration.
 export function selectGeometryMeasurements(result) {
   const exterior = result?.exterior;
   if (!['valid', 'legacy'].includes(exterior?.status)) return null;
@@ -27,6 +29,10 @@ export function selectGeometryMeasurements(result) {
   const height = m?.relative?.absoluteHeight ?? m?.height;
   const diameter = m?.diameter;
   return finite(height) && finite(diameter) ? { height, diameter, units: 'mm', basis: 'authored-exterior' } : null;
+}
+
+export function selectPhysicalMeasurements(result) {
+  return result?.physicalMeasurements ?? null;
 }
 
 export function selectGeometryAvailability(result) {
@@ -37,12 +43,17 @@ export function selectGeometryAvailability(result) {
   }));
 }
 
-export function selectWorkingVolume(result, fillPercentage) {
+export function selectWorkingVolume(result, fillPercentage, requestedWorkingMl = null) {
   const capacity = result?.capacity;
   const brimMl = ['resolved', 'legacy'].includes(capacity?.status) && finite(capacity.brimMl) && capacity.brimMl >= 0
     ? capacity.brimMl : null;
   const fraction = finite(fillPercentage) && fillPercentage >= 1 && fillPercentage <= 100 ? fillPercentage / 100 : null;
-  return { brimMl, targetWorkingMl: brimMl !== null && fraction !== null ? brimMl * fraction : null,
+  const computed = brimMl !== null && fraction !== null ? brimMl * fraction : null;
+  // targetWorkingMl is the historical computed ordinate used by capacitySolve.
+  // Only classified, integrated geometry can supply the new physical readout.
+  return { brimMl, targetWorkingMl: computed,
+    requestedWorkingMl: finite(requestedWorkingMl) ? requestedWorkingMl : null,
+    achievedWorkingMl: selectPhysicalMeasurements(result)?.capacity.available ? computed : null,
     usableMl: result?.interpretation === 'complete-exterior' ? null : capacity?.usableMl ?? null,
     basis: 'percentage-of-geometric-brim-design-convention' };
 }

@@ -5,16 +5,18 @@
 
 ## Approved product decisions · 20 December 2026
 
-These decisions supersede conflicting earlier guidance. Production activation
-remains on hold. The [physical dimensions and sizing plan](docs/STAGE_2C2B3A5_PHYSICAL_DIMENSIONS_PLAN.md)
-separates these requirements from proposed algorithms, tolerances and lock rules.
+These decisions supersede conflicting earlier guidance. The recommended
+product positions in the [physical dimensions and sizing plan](docs/STAGE_2C2B3A5_PHYSICAL_DIMENSIONS_PLAN.md)
+have been accepted. The current implementation covers measurement only.
+Production activation remains on hold.
 
 - **Overall size.** Use all valid constructed material, including the interior,
   joins and rim closures. Height runs from the lowest material plane to the
   highest point. Diameter is twice the greatest radius about the axis.
   Controls, drawings and sizing must agree. A 100 mm request must measure
-  100 mm within an approved numerical tolerance. Keep authored exterior size,
-  terminal, opening and spill distinct. Label exterior-only results explicitly.
+  100 mm within an approved numerical tolerance. Retain full internal precision
+  and round only for presentation. Keep construction inputs, authored exterior
+  size, terminal, opening and spill distinct. Label exterior-only results explicitly.
   Never clip, thin the wall, distort closures or scale a finished mesh to fit.
 - **Volume and Fill.** Volume means working volume. Fill is a percentage of
   geometric brim capacity at spill. Keep requests, achieved values, availability
@@ -377,3 +379,20 @@ Opt-in unified Cylinder/SVG adapters and persistent scene/camera/control ownersh
 are implemented and automated checks pass.
 App/editor consumers, solver and capacity display have not migrated. Manual visual
 acceptance is outstanding. See [the rendering stage report](docs/STAGE_2C2B2_RENDERING_LIFECYCLE.md).
+
+## Stage 2C.2b.3a.6 · Physical measurements
+
+[Version 1 measurements](docs/STAGE_2C2B3A6_PHYSICAL_MEASUREMENTS.md)
+are implemented inside unified derivation for current designs, drafts and
+isolated trials. Valid material establishes overall size even if capacity
+is unavailable. Verified geometric brim multiplied by the selected fraction
+gives achieved working Volume. Keep the requested value with the edit or
+publication. Generated and historical results carry separate evidence.
+Saving and reopening preserve the original construction inputs.
+
+The next sizing stage can use the measured outcomes and verify every active
+constraint on the exact candidate. The accepted direction preserves the
+authored profile ratio when locked, anchors a Volume lock to the achieved
+value and reports incompatible constraints. Inverse sizing, new locks,
+manual edit policy, worker execution and consumer migration are outside
+the measurement implementation.

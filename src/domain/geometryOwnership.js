@@ -1,5 +1,5 @@
 import { createTrialDerivation, deriveDesignGeometry } from './deriveDesignGeometry';
-import { selectDrawableGeometry, selectGeometryMeasurements, selectWorkingVolume } from './geometrySelectors';
+import { selectDrawableGeometry, selectGeometryMeasurements, selectPhysicalMeasurements, selectWorkingVolume } from './geometrySelectors';
 
 // Copy/freeze only plain domain data. Never freeze caller-owned document objects.
 export function immutableGeometrySnapshot(value) {
@@ -56,17 +56,27 @@ export function createGeometryOwner(context, derive = deriveDesignGeometry) {
       if (evaluation) return evaluation;
       if (!cached) cached = freezeResult(derive(snapshot.design, snapshot.options));
       const drawable = selectDrawableGeometry(cached);
+      // All points and edges belong to the already deep-frozen geometry.
+      // The selector can supply a fresh framing box for an open exterior.
+      if (drawable) {
+        Object.freeze(drawable.bounds);
+        Object.freeze(drawable);
+      }
       const invalidDraft = context === 'draft' && ['invalid', 'invalid-input'].includes(cached.exterior.status);
       const current = drawable ? { geometry: cached, drawable, sourceRevision: snapshot.revision } : null;
       if (context === 'draft' && current) retained = current;
       const preview = current || (invalidDraft ? retained : null);
-      evaluation = freezeResult({ snapshot, geometry: cached,
-        measurements: selectGeometryMeasurements(cached),
-        workingVolume: selectWorkingVolume(cached, snapshot.design.dimensions?.fillLevel),
-        preview: { freshness: current ? 'current' : preview ? 'retained' : 'unavailable',
+      const measurements = selectGeometryMeasurements(cached);
+      const physicalMeasurements = selectPhysicalMeasurements(cached);
+      const d = snapshot.design.dimensions;
+      // Only the publication wrappers are new. Re-walking the graph for
+      // every target change would also revisit all supporting features.
+      evaluation = Object.freeze({ snapshot, geometry: cached, measurements: Object.freeze(measurements), physicalMeasurements,
+        workingVolume: Object.freeze(selectWorkingVolume(cached, d?.fillLevel, d?.volume)),
+        preview: Object.freeze({ freshness: current ? 'current' : preview ? 'retained' : 'unavailable',
           geometry: preview?.geometry ?? null, drawable: preview?.drawable ?? null,
           sourceRevision: preview?.sourceRevision ?? null, currentRevision: snapshot.revision,
-          measurements: current ? selectGeometryMeasurements(cached) : null } });
+          measurements: current ? measurements : null, physicalMeasurements: current ? physicalMeasurements : null }) });
       return evaluation;
     }
   };
@@ -82,8 +92,10 @@ export function createSolverCandidateEvaluator(design, configuration = {}) {
     const derive = createTrialDerivation(base, immutableGeometrySnapshot(configuration.options));
     return patch => {
       const geometry = derive(patch);
-      const fill = Object.prototype.hasOwnProperty.call(patch, 'fillLevel') ? patch.fillLevel : base.dimensions.fillLevel;
-      return freezeResult({ geometry, workingVolume: selectWorkingVolume(geometry, fill) });
+      const d = { ...base.dimensions, ...patch };
+      const physicalMeasurements = selectPhysicalMeasurements(geometry);
+      return freezeResult({ geometry, physicalMeasurements,
+        workingVolume: selectWorkingVolume(geometry, d.fillLevel, d.volume) }, new Set([physicalMeasurements]));
     };
   }
   const owner = createGeometryOwner('candidate');
