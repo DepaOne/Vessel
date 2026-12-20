@@ -7,8 +7,8 @@
 
 These decisions supersede conflicting earlier guidance. The recommended
 product positions in the [physical dimensions and sizing plan](docs/STAGE_2C2B3A5_PHYSICAL_DIMENSIONS_PLAN.md)
-have been accepted. The current implementation covers measurement only.
-Production activation remains on hold.
+have been accepted. The isolated domain now covers measurement and
+[physical sizing](docs/STAGE_2C2B3A7_PHYSICAL_SIZING.md). Production activation remains on hold.
 
 - **Overall size.** Use all valid constructed material, including the interior,
   joins and rim closures. Height runs from the lowest material plane to the
@@ -390,9 +390,18 @@ gives achieved working Volume. Keep the requested value with the edit or
 publication. Generated and historical results carry separate evidence.
 Saving and reopening preserve the original construction inputs.
 
-The next sizing stage can use the measured outcomes and verify every active
-constraint on the exact candidate. The accepted direction preserves the
-authored profile ratio when locked, anchors a Volume lock to the achieved
-value and reports incompatible constraints. Inverse sizing, new locks,
-manual edit policy, worker execution and consumer migration are outside
-the measurement implementation.
+## Stage 2C.2b.3a.7 · Physical sizing
+
+[Isolated sizing and parameter editing](docs/STAGE_2C2B3A7_PHYSICAL_SIZING.md)
+verify each active constraint against a fresh construction. With both locks
+off, an axis edit holds the other measured dimension. Preserve Profile
+Proportions uses the authored construction ratio. Lock Volume captures
+achieved working mL independently of the saved request. A manual profile
+resize requires a separate preview and explicit acceptance. Keep these
+decisions outside saved geometry and history until transaction review.
+
+The solver supports direct and bounded reductions for one axis plus Volume.
+Return an explicit failure for uncovered coupled solves and conflicting
+constraints. The next review covers transaction identity, cancellation
+and one replaceable worker. Production controls, rendering and document
+interpretation remain unchanged.

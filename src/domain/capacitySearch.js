@@ -8,8 +8,13 @@ const finite = Number.isFinite;
 const mid = (a, b) => a + (b - a) / 2;
 const ordered = (a, b) => a <= b || a - b <= 32 * Number.EPSILON * Math.max(a, b);
 
-export function searchCapacity({
+export function searchCapacity(options) {
+  return searchScalar({ ...options, read: m => m?.workingMl });
+}
+
+export function searchScalar({
   target, evaluate, start = 1, minimum = 0, degree = 1,
+  read = m => m?.value, tolerance = target * RELATIVE_PRECISION,
   sameCell = () => true, maxIterations = MAX_ITERATIONS, maxEvaluations = MAX_EVALUATIONS
 }) {
   let evaluations = 0, iterations = 0, barrier = null;
@@ -18,7 +23,8 @@ export function searchCapacity({
   });
   if (![target, start, minimum].every(finite) || target <= 0 || start <= 0 || minimum < 0 ||
       minimum > start || ![1, 2, 3].includes(degree) || typeof evaluate !== 'function' ||
-      typeof sameCell !== 'function' || !Number.isSafeInteger(maxIterations) ||
+      typeof sameCell !== 'function' || typeof read !== 'function' || !finite(tolerance) || tolerance < 0 ||
+      !Number.isSafeInteger(maxIterations) ||
       maxIterations < 1 || maxIterations > MAX_ITERATIONS || !Number.isSafeInteger(maxEvaluations) ||
       maxEvaluations < 1 || maxEvaluations > MAX_EVALUATIONS) return finish('invalid-request');
 
@@ -30,7 +36,7 @@ export function searchCapacity({
     evaluations++;
     const measurement = evaluate(x);
     if (measurement?.available === false) return { error: 'unavailable', x, measurement };
-    const y = measurement?.workingMl;
+    const y = read(measurement);
     if (measurement?.available !== true || !finite(y) || y < 0) return { error: 'invalid-measurement', x };
     return { x, y };
   }
@@ -80,7 +86,7 @@ export function searchCapacity({
   const root = degree === 3 ? Math.cbrt : degree === 2 ? Math.sqrt : y => y;
   for (let step = 0; ; step++) {
     const best = target - low.y < high.y - target ? low : high;
-    const close = Math.abs(best.y - target) <= target * RELATIVE_PRECISION;
+    const close = Math.abs(best.y - target) <= tolerance;
     if (close && sameCell(low.x, high.x)) return finish('converged', best);
     const fraction = (root(target) - root(low.y)) / (root(high.y) - root(low.y));
     let x = low.x + fraction * (high.x - low.x);

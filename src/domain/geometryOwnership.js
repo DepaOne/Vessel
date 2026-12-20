@@ -13,11 +13,11 @@ function freezeResult(value, seen = new Set()) {
   seen.add(value); Object.values(value).forEach(item => freezeResult(item, seen));
   return Object.freeze(value);
 }
-function equal(a, b) {
+export function equalSnapshot(a, b) {
   if (Object.is(a, b)) return true;
   if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false;
   const keys = Object.keys(a);
-  return keys.length === Object.keys(b).length && keys.every(key => Object.prototype.hasOwnProperty.call(b, key) && equal(a[key], b[key]));
+  return keys.length === Object.keys(b).length && keys.every(key => Object.prototype.hasOwnProperty.call(b, key) && equalSnapshot(a[key], b[key]));
 }
 function geometryInputs(design, options) {
   const p = design.profile, d = design.dimensions;
@@ -40,8 +40,8 @@ export function createGeometryOwner(context, derive = deriveDesignGeometry) {
       if (!design?.id) throw new Error('Geometry publication requires a stable design ID');
       const reset = !snapshot || snapshot.sessionId !== sessionId || snapshot.designId !== design.id;
       const nextInputs = geometryInputs(design, options);
-      if (!reset && equal(snapshot.design, design) && equal(snapshot.options, options)) return snapshot;
-      if (reset || !equal(inputs, nextInputs)) { geometryRevision++; cached = null; }
+      if (!reset && equalSnapshot(snapshot.design, design) && equalSnapshot(snapshot.options, options)) return snapshot;
+      if (reset || !equalSnapshot(inputs, nextInputs)) { geometryRevision++; cached = null; }
       if (reset) retained = null;
       revision++;
       snapshot = immutableGeometrySnapshot({ context, sessionId, designId: design.id, revision, geometryRevision, design, options });

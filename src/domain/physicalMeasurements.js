@@ -109,6 +109,13 @@ function classification(result, material, compact) {
     { available: true, stage: null, reason: null, y: spill.height, z: spill.height - b };
   const at = p => ({ radius: p.x, y: p.y, z: p.y - b });
   const detail = !failure && !compact;
+  // Within a single fixed source, 1d walks one contiguous reversed chain
+  // from the axis to one crest run. Keep its identity even in compact trials.
+  const wet = cavity.materialBoundaryEdgeIndices;
+  const crest = spill.crestMaterialVertexIndices;
+  const branch = !failure && wet?.length ? [
+    wet[0], wet.length, wet[wet.length - 1], crest[0], crest.length, crest[crest.length - 1]
+  ].join('/') : null;
   return {
     opening: { ...level, radius: failure ? null : radius, kind: failure ? null : opening.kind,
       ...(detail && {
@@ -116,7 +123,7 @@ function classification(result, material, compact) {
         radialSegment: opening.geometry.radialSegment.map(at),
         closureEdgeIndices: [...opening.terminalClosure.materialEdgeIndices]
       }) },
-    spill: { ...level, criterion: failure ? null : spill.criterion,
+    spill: { ...level, branch, criterion: failure ? null : spill.criterion,
       crest: failure ? null : at(spill.crest),
       ...(detail && { crestVertexIndices: [...spill.crestMaterialVertexIndices] }) }
   };

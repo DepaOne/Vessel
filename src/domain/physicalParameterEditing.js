@@ -1,0 +1,87 @@
+import { solvePhysicalSize, verifyCurrentSize } from './dimensionSolve';
+import { equalSnapshot, immutableGeometrySnapshot } from './geometryOwnership';
+import { measureErrors, positive, storable } from './sizingVerification';
+
+const proportions = 'preserveProfileProportions';
+const fields = {
+  height: 'height', diameter: 'diameter', wallThickness: 'thickness',
+  rimRadius: 'rimRadius', fillPercentage: 'fillLevel', targetUsableVolume: 'workingMl'
+};
+
+function refused(reason, lockedWorkingMl, result = {}) {
+  return { evaluations: 0, residuals: {}, ...result, ok: false, reason,
+    stage: result.ok ? 'verification' : result.stage ?? 'input',
+    lockedWorkingMl, design: null, measurements: null };
+}
+
+function accepted(result, lockedWorkingMl) {
+  const { brimMl, workingMl } = result.measurements.capacity;
+  return { ...result, requestedWorkingMl: result.design.dimensions.volume, achievedWorkingMl: workingMl,
+    lockedWorkingMl, brimMl, exteriorOnly: !result.measurements.material.available };
+}
+
+// Lock state is transient and supplied by the caller, never inferred from
+// volumeMode, preferences or the last saved request.
+export function editPhysicalDesign(design, intention, options = {}) {
+  const { lockedWorkingMl: lock = null } = options ?? {};
+  const { parameter, value } = intention ?? {};
+  const toggle = parameter === 'lockVolume' || parameter === proportions;
+  if (!design?.id || !design.dimensions || !design.profile || !options || typeof parameter !== 'string' ||
+      intention?.designId !== design.id || intention.type !== 'set-parameter' ||
+      (lock !== null && !positive(lock)) ||
+      (toggle ? typeof value !== 'boolean' :
+        !Object.prototype.hasOwnProperty.call(fields, parameter) || !Number.isFinite(value))) {
+    return refused('invalid-intention', lock);
+  }
+  const volumeEdit = parameter === 'targetUsableVolume';
+  if (volumeEdit && !storable(value)) return refused('invalid-parameter-value', lock);
+  const base = parameter === proportions ?
+    { ...design, preferences: { ...design.preferences, [proportions]: value } } :
+    volumeEdit ? { ...design, dimensions: { ...design.dimensions, volume: value } } : design;
+
+  if (parameter === 'lockVolume' || (parameter === proportions && (!value || design.profile.kind === 'default'))) {
+    const result = verifyCurrentSize(base, options);
+    if (!result.ok) return refused(result.reason, lock, result);
+    const achieved = result.measurements.capacity.workingMl;
+    const next = parameter === proportions ? lock : value ? lock ?? achieved : null;
+    if (parameter === 'lockVolume' && value && !positive(achieved)) {
+      return refused('capacity-unavailable', lock, result);
+    }
+    if (next != null) {
+      const residuals = measureErrors(result.measurements, { workingMl: next });
+      if (!residuals.workingMl.passed) return refused('lock-mismatch', lock, { ...result, residuals });
+      return accepted({ ...result, residuals }, next);
+    }
+    return accepted(result, next);
+  }
+
+  const request = parameter === proportions ? { [proportions]: true } : { [fields[parameter]]: value };
+  if (lock !== null && !volumeEdit) request.workingMl = lock;
+  const result = solvePhysicalSize(base, request, options);
+  if (!result.ok) return refused(result.reason, lock, result);
+  return accepted(result, volumeEdit && lock !== null ? value : lock);
+}
+
+// The editor supplies a completed, freely edited source. Preview returns
+// only a size proposal and evidence. Apply is a separate explicit request.
+export function previewProfileResize(draft, options = {}) {
+  const lock = options?.lockedWorkingMl;
+  if (!positive(lock)) return refused('missing-volume-lock', null);
+  const result = solvePhysicalSize(draft, { workingMl: lock }, options);
+  if (!result.ok) return refused(result.reason, lock, result);
+  const { height, diameter } = result.design.dimensions;
+  return Object.freeze({ ...accepted(result, lock), design: null, proposedSize: Object.freeze({ height, diameter }),
+    basis: immutableGeometrySnapshot({ draft, options }) });
+}
+
+export function applyProfileResize(draft, preview, options = {}) {
+  const lock = options?.lockedWorkingMl;
+  if (!positive(lock) || !preview?.ok || !equalSnapshot(preview.basis, { draft, options })) {
+    return refused('stale-preview', lock);
+  }
+  const result = solvePhysicalSize(draft, { workingMl: lock }, options);
+  if (!result.ok) return refused(result.reason, lock, result);
+  const { height, diameter } = result.design.dimensions;
+  if (!equalSnapshot({ height, diameter }, preview.proposedSize)) return refused('stale-preview', lock, result);
+  return accepted(result, lock);
+}

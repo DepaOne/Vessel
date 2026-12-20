@@ -4,6 +4,10 @@ import { getDesignProfilePoints, profilesAgree } from './designProfile';
 import { getDiameterForProfileHeight, getHeightForProfileDiameter } from '../utils/profileDimensions';
 import { exteriorBounds } from '../utils/orderedExternalProfile';
 
+// The physical contract is opt-in. Preserve the historical solver below
+// for compatibility comparisons until the coordinated production switch.
+export { editPhysicalDesign, previewProfileResize, applyProfileResize } from './physicalParameterEditing';
+
 const proportionLock = 'preserveProfileProportions';
 const parameters = new Set(['height', 'diameter', 'targetUsableVolume', 'wallThickness',
   'rimRadius', 'fillPercentage', proportionLock]);

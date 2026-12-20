@@ -15,12 +15,13 @@ const id = () => globalThis.crypto?.randomUUID?.() || `ware-${Date.now().toStrin
 const number = (value, min, max = Infinity) => typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max;
 const keys = (value, allowed) => { if (!object(value) || Object.keys(value).some(k => !allowed.includes(k))) fail('unknown field'); };
 const identifier = value => typeof value === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(value) && !['__proto__', 'constructor', 'prototype'].includes(value);
+export { identifier as isWareIdentifier };
 const pointsValid = points => Array.isArray(points) && points.length >= 2 && points.length <= MAX_PROFILE_SOURCE_POINTS &&
   points.every(p => object(p) && number(p.x, 0) && number(p.y, 0)) &&
   Math.max(...points.map(p => p.x)) > Math.min(...points.map(p => p.x)) &&
   Math.max(...points.map(p => p.y)) > Math.min(...points.map(p => p.y));
 
-function validateParameters(p) {
+export function validateParameters(p) {
   keys(p, ['height','diameter','thickness','volume','fillLevel','rimRadius','volumeMode']);
   if (!object(p) || !number(p.height, .001) || !number(p.diameter, .001) ||
       !number(p.thickness, .001) || !number(p.volume, .001) || !number(p.fillLevel, 1, 100) ||
@@ -48,7 +49,7 @@ function sourceFromState(state, legacy = false, previous) {
   }
   return source;
 }
-function validateSource(s) {
+export function validateSource(s) {
   if (!object(s) || !['default','sampled','bezier'].includes(s.kind)) fail('profile source');
   keys(s, s.kind === 'default' ? ['kind'] : s.kind === 'sampled' ? ['kind','points','sectionKind'] : ['kind','editor','legacySamples','display','conflict','sectionKind']);
   if (s.sectionKind !== undefined && s.sectionKind !== 'complete-exterior') fail('profile interpretation');

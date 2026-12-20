@@ -1,0 +1,130 @@
+import { createTrialDerivation, deriveDesignGeometry } from './deriveDesignGeometry';
+import { immutableGeometrySnapshot } from './geometryOwnership';
+import { MAX_EVALUATIONS } from './capacitySearch';
+import { findSize } from './sizingPaths';
+import {
+  internalTolerance, measureErrors, positive, unsupported, validDimensions, validSource, verifySizing
+} from './sizingVerification';
+
+const axes = ['height', 'diameter'];
+const goals = [...axes, 'workingMl', 'brimMl'];
+const edits = ['thickness', 'rimRadius', 'fillLevel'];
+const proportion = 'preserveProfileProportions';
+
+function constraintsFor(request, fixed, m) {
+  const { height, diameter, fillLevel } = fixed.dimensions;
+  const c = Object.fromEntries(goals.filter(key => key in request).map(key => [key, request[key]]));
+  const preserve = request[proportion] ?? fixed.preferences?.[proportion];
+  const lockedAspect = preserve && fixed.profile.kind !== 'default';
+  const hardVolume = c.workingMl != null || c.brimMl != null;
+  if (hardVolume) {
+    c.brimMl ??= c.workingMl / (fillLevel / 100);
+    c.branch = m.spill.branch;
+  }
+  if (lockedAspect && m.source) c.aspect = 2 * m.source.radius / m.source.height;
+  const count = axes.filter(key => c[key] != null).length;
+  if (!hardVolume && (!count || !lockedAspect)) {
+    c.held = c.height == null ? 'height' : c.diameter == null ? 'diameter' : null;
+    if (c.held) c[c.held] = m.material[c.held];
+  }
+  if (hardVolume && !count && !lockedAspect) c.scaleRatio = diameter / height;
+  c.overdetermined = count + Number(hardVolume) + Number(!!lockedAspect) > 2 ||
+    (request.workingMl != null && request.brimMl != null);
+  return c;
+}
+
+function alreadySatisfied(m, c) {
+  const errors = measureErrors(m, c);
+  return Object.values(errors).every(e => e.passed) &&
+    axes.every(key => !errors[key] || errors[key].absolute <= internalTolerance(c[key]));
+}
+
+// Validated Ware design in, independent prospective design out. An explicit
+// construction edit without a goal holds h,d and permits exterior-only repair.
+// An explicit P request alone restores authored proportions at measured H.
+export function solvePhysicalSize(design, request, options = {}) {
+  return runSizing(design, request, options, false);
+}
+
+// Lock-only edits need the same source and availability checks but no solve.
+export function verifyCurrentSize(design, options = {}) {
+  return runSizing(design, {}, options, true);
+}
+
+function runSizing(design, request, options, verifyOnly) {
+  const base = immutableGeometrySnapshot(design);
+  const intent = immutableGeometrySnapshot(request);
+  const { maxEvaluations = MAX_EVALUATIONS, geometryOptions = {} } = options ?? {};
+  let evaluations = 0, method = null, last = null, constraints = {}, lastSupported = null;
+  const finish = (reason, stage, candidate = null) => ({
+    ok: !reason, reason, stage, method, evaluations, request: intent, constraints,
+    design: reason ? null : candidate, measurements: reason ? null : last,
+    diagnostics: last && { ...last.diagnostics, materialReason: last.material.reason,
+      capacityReason: last.capacity.reason, branch: last.spill.branch },
+    residuals: last ? measureErrors(last, constraints) : {},
+    ...(reason && lastSupported && lastSupported !== last &&
+      { lastSupportedResiduals: measureErrors(lastSupported, constraints) })
+  });
+  if (!validSource(base)) return finish('invalid-source', 'input');
+  if (!validDimensions(base.dimensions) ||
+      (base.preferences?.[proportion] !== undefined && typeof base.preferences[proportion] !== 'boolean') ||
+      !intent || typeof intent !== 'object' || Array.isArray(intent) ||
+      !options || typeof options !== 'object' || Array.isArray(options) || !Number.isSafeInteger(maxEvaluations) ||
+      maxEvaluations < 1 || maxEvaluations > MAX_EVALUATIONS ||
+      Object.keys(intent).some(key => ![...goals, ...edits, proportion].includes(key)) ||
+      goals.some(key => key in intent && !positive(intent[key])) ||
+      (proportion in intent && typeof intent[proportion] !== 'boolean')) return finish('invalid-request', 'input');
+
+  const patch = Object.fromEntries(edits.filter(key => key in intent).map(key => [key, intent[key]]));
+  const editing = Object.keys(patch).length > 0;
+  const directEdit = verifyOnly || (editing && !goals.some(key => key in intent));
+  if ((!directEdit && !goals.some(key => key in intent) && !(intent[proportion] && base.profile.kind !== 'default')) ||
+      (editing && (axes.some(key => key in intent) || proportion in intent))) return finish('invalid-request', 'input');
+  const dimensions = Object.freeze({ ...base.dimensions, ...patch });
+  if (!validDimensions(dimensions)) return finish('invalid-request', 'input');
+  const fixed = Object.freeze({ ...base, dimensions });
+  const settings = immutableGeometrySnapshot(geometryOptions);
+  const full = record => {
+    evaluations++;
+    const result = deriveDesignGeometry(record, settings);
+    last = result.physicalMeasurements;
+    return result;
+  };
+
+  let size = { height: dimensions.height, diameter: dimensions.diameter };
+  method = editing && directEdit ? 'construction-edit' : 'unchanged';
+  if (!directEdit) {
+    const geometry = full(base);
+    constraints = Object.freeze(constraintsFor(intent, fixed, last));
+    const c = constraints;
+    const failure = unsupported(last, c);
+    if (failure) return finish(failure, 'start');
+    lastSupported = last;
+    if ((c.brimMl != null && !positive(c.brimMl)) || (c.aspect != null && !positive(c.aspect))) {
+      return finish('precision-limit', 'start');
+    }
+    const changed = Object.keys(patch).some(key => patch[key] !== base.dimensions[key]);
+    if (changed || !alreadySatisfied(last, c)) {
+      const compact = createTrialDerivation(fixed, settings);
+      const outcome = findSize(geometry, c, proposed => {
+        if (evaluations >= maxEvaluations - 1) return null;
+        evaluations++;
+        last = compact(proposed).physicalMeasurements;
+        if (!unsupported(last, c)) lastSupported = last;
+        return last;
+      });
+      method = outcome.method ?? null;
+      if (outcome.reason) return finish(outcome.reason, 'search');
+      size = outcome.size;
+    }
+  }
+
+  if (evaluations >= maxEvaluations) return finish('evaluation-limit', 'verification');
+  const candidate = Object.freeze({ ...fixed, dimensions: Object.freeze({
+    ...dimensions, height: size.height, diameter: size.diameter
+  }) });
+  if (!validDimensions(candidate.dimensions)) return finish('invalid-size', 'verification');
+  full(candidate);
+  const failure = verifySizing(fixed, candidate, last, constraints, measureErrors(last, constraints), directEdit);
+  return finish(failure, failure ? 'verification' : 'verified', candidate);
+}
