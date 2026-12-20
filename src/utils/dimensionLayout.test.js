@@ -35,3 +35,13 @@ test('hides annotations instead of drawing offscreen when zoomed too close', () 
   expect(layout.diameter).toBeNull();
   expect(getDimensionLayout(cameraAt(0, 0, 400), bounds, 100, 80, 0, 0, 0)).toBeNull();
 });
+
+test('physical height annotations can be offset from the drawable centre', () => {
+  const camera = cameraAt(0, 0, 400);
+  const shiftedBounds = bounds.clone().translate(new THREE.Vector3(0, -8, 0));
+  const original = getDimensionLayout(camera, bounds, 100, 80, 0, 800, 600);
+  const shifted = getDimensionLayout(camera, shiftedBounds, 100, 80, -8, 800, 600, -8);
+  expect(shifted.height.y).toBeGreaterThan(original.height.y);
+  expect(shifted.height.path).not.toMatch(/NaN|Infinity/);
+  expect(shifted.height.path).not.toBe(original.height.path);
+});

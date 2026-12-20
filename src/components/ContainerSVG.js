@@ -1,4 +1,5 @@
-import React from 'react';
+import React, { useMemo } from 'react';
+import { prepareDerivedGeometry } from '../rendering/derivedGeometryAdapter';
 import { createDefaultCupProfile } from '../utils/defaultCupProfile';
 import { getCustomProfileInterior } from '../utils/customProfileCapacity';
 import DimensionOverlay from './DimensionOverlay';
@@ -12,43 +13,49 @@ export function getSideProfileScale(viewWidth, viewHeight, height, diameter) {
   );
 }
 
-export function buildSideProfilePath(profile, centerX, bottomY, scale) {
+export function buildSideProfilePath(profile, centerX, bottomY, scale, closed = true) {
   if (!Array.isArray(profile) || profile.length < 2) return '';
 
   let path = `M ${centerX + profile[0].x * scale} ${bottomY - profile[0].y * scale}`;
   profile.slice(1).forEach(point => {
     path += ` L ${centerX + point.x * scale} ${bottomY - point.y * scale}`;
   });
-  return `${path} Z`;
+  return closed ? `${path} Z` : path;
 }
 
-function ContainerSVG({ height, diameter, strokeWidth, strokeColor, rimRadius = 0, customProfile = null, sectionKind, fillLine = null, showFillLine = false, viewportWidth, viewportHeight, showDimensions = false, zoom = 1 }) {
+function ContainerSVG({ derivedGeometry, height, diameter, strokeWidth, strokeColor, rimRadius = 0, customProfile = null, sectionKind, fillLine = null, showFillLine = false, viewportWidth, viewportHeight, showDimensions = false, zoom = 1 }) {
+  const adapted = useMemo(() => derivedGeometry === undefined ? null : prepareDerivedGeometry(derivedGeometry), [derivedGeometry]);
+  const physicalHeight = adapted ? adapted.measurements?.height ?? 0 : height;
+  const physicalDiameter = adapted ? adapted.measurements?.diameter ?? 0 : diameter;
+  const frameHeight = adapted?.available ? adapted.frame.height : height;
+  const frameDiameter = adapted?.available ? adapted.frame.diameter : diameter;
   const viewWidth = Math.max(300, viewportWidth || 1000);
   const viewHeight = Math.max(300, viewportHeight || 800);
-  const baseScale = getSideProfileScale(viewWidth, viewHeight, height, diameter);
+  const baseScale = getSideProfileScale(viewWidth, viewHeight, frameHeight || 1, frameDiameter || 1);
   const scale = baseScale * zoom;
   const centerX = viewWidth / 2;
-  const bottomY = viewHeight / 2 + height * scale / 2;
+  const bottomY = viewHeight / 2 + (adapted?.available ? adapted.frame.centerY : height / 2) * scale;
 
-  const construction = customProfile ? getCustomProfileInterior(customProfile, height, diameter, strokeWidth, rimRadius, sectionKind) : null;
-  const openExterior = construction?.status === 'unsupported-interior';
-  const profile = construction ? construction.latheProfile : createDefaultCupProfile(height, diameter, strokeWidth, rimRadius).points;
-  const rightPath = buildSideProfilePath(profile, centerX, bottomY, scale).replace(openExterior ? / Z$/ : /$^/, '');
-  const fillRadius = fillLine?.radius || 0;
+  const construction = !adapted && customProfile ? getCustomProfileInterior(customProfile, height, diameter, strokeWidth, rimRadius, sectionKind) : null;
+  const openExterior = adapted ? !adapted.closed : construction?.status === 'unsupported-interior';
+  const profile = adapted ? (adapted.available ? adapted.points : []) : construction ? construction.latheProfile : createDefaultCupProfile(height, diameter, strokeWidth, rimRadius).points;
+  const rightPath = buildSideProfilePath(profile, centerX, bottomY, scale, !openExterior);
+  const visibleFillLine = adapted?.ordered ? null : adapted ? (adapted.available ? adapted.fillLine ?? fillLine : null) : fillLine;
+  const fillRadius = visibleFillLine?.radius || 0;
 
-  const leftEdge = centerX - diameter * scale / 2;
-  const rightEdge = centerX + diameter * scale / 2;
-  const topY = bottomY - height * scale;
-  const dimensionBottomY = bottomY;
+  const leftEdge = centerX - physicalDiameter * scale / 2;
+  const rightEdge = centerX + physicalDiameter * scale / 2;
+  const dimensionBottomY = bottomY - (adapted?.exteriorMinY ?? 0) * scale;
+  const topY = dimensionBottomY - physicalHeight * scale;
   const diameterY = dimensionBottomY + 28;
   const heightX = rightEdge + 26;
   const dimensionLayout = {
-    height: height * scale >= 32 && heightX < viewWidth - 28 && topY > 12 && dimensionBottomY < viewHeight - 12 ? {
+    height: physicalHeight * scale >= 32 && heightX < viewWidth - 28 && topY > 12 && dimensionBottomY < viewHeight - 12 ? {
       path: `M${rightEdge + 7},${topY} H${heightX + 5} M${rightEdge + 7},${dimensionBottomY} H${heightX + 5} M${heightX},${topY} V${dimensionBottomY} M${heightX - 3},${topY + 3} l6,-6 M${heightX - 3},${dimensionBottomY + 3} l6,-6`,
       x: heightX + 12,
       y: (topY + dimensionBottomY) / 2
     } : null,
-    diameter: diameter * scale >= 48 && leftEdge > 12 && rightEdge < viewWidth - 12 && diameterY < viewHeight - 60 ? {
+    diameter: physicalDiameter * scale >= 48 && leftEdge > 12 && rightEdge < viewWidth - 12 && diameterY < viewHeight - 60 ? {
       path: `M${leftEdge},${dimensionBottomY + 7} V${diameterY + 5} M${rightEdge},${dimensionBottomY + 7} V${diameterY + 5} M${leftEdge},${diameterY} H${rightEdge} M${leftEdge - 3},${diameterY + 3} l6,-6 M${rightEdge - 3},${diameterY + 3} l6,-6`,
       x: centerX,
       y: diameterY + 16
@@ -71,12 +78,12 @@ function ContainerSVG({ height, diameter, strokeWidth, strokeColor, rimRadius = 
           <path d={rightPath} transform={`translate(${centerX * 2} 0) scale(-1 1)`} />
         </g>
 
-        {showFillLine && fillLine && (
+        {showFillLine && visibleFillLine && (
           <line
             x1={centerX - fillRadius * scale}
             x2={centerX + fillRadius * scale}
-            y1={bottomY - fillLine.y * scale}
-            y2={bottomY - fillLine.y * scale}
+            y1={bottomY - visibleFillLine.y * scale}
+            y2={bottomY - visibleFillLine.y * scale}
             stroke={strokeColor}
             strokeWidth={1}
             strokeDasharray="6 5"
@@ -85,7 +92,7 @@ function ContainerSVG({ height, diameter, strokeWidth, strokeColor, rimRadius = 
         )}
 
       </svg>
-      <DimensionOverlay height={height} diameter={diameter} visible={showDimensions} layout={dimensionLayout} />
+      <DimensionOverlay height={physicalHeight} diameter={physicalDiameter} visible={showDimensions && (!adapted || !!adapted.measurements)} layout={dimensionLayout} />
     </>
   );
 }

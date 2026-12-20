@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 
 // Dimension values remain in millimetres; only their placement is projected to screen pixels.
-export function getDimensionLayout(camera, bounds, height, diameter, widestY, width, viewportHeight) {
+export function getDimensionLayout(camera, bounds, height, diameter, widestY, width, viewportHeight, centerY = 0) {
   if (!width || !viewportHeight || !bounds) return null;
   const project = point => {
     const p = point.clone().project(camera);
@@ -17,8 +17,8 @@ export function getDimensionLayout(camera, bounds, height, diameter, widestY, wi
   const right = new THREE.Vector3(1, 0, 0).applyQuaternion(camera.quaternion);
   right.y = 0;
   right.normalize().multiplyScalar(diameter / 2);
-  const top = project(new THREE.Vector3(right.x, height / 2, right.z));
-  const bottom = project(new THREE.Vector3(right.x, -height / 2, right.z));
+  const top = project(new THREE.Vector3(right.x, centerY + height / 2, right.z));
+  const bottom = project(new THREE.Vector3(right.x, centerY - height / 2, right.z));
   const leftEdge = project(new THREE.Vector3(-right.x, widestY, -right.z));
   const rightEdge = project(new THREE.Vector3(right.x, widestY, right.z));
   const heightX = Math.max(...corners.map(p => p.x)) + 26;

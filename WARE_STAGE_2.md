@@ -332,3 +332,10 @@ Immutable current-design, published-draft and isolated solver-candidate ownershi
 is implemented with lazy revision-based evaluation. Production consumers remain
 on their existing paths pending atomic activation. See
 [the ownership, invalidation and failure contract](docs/STAGE_2C2B1_GEOMETRY_LIFECYCLE.md).
+
+## Stage 2C.2b.2: Rendering adapters and scene lifecycle
+
+Opt-in unified Cylinder/SVG adapters and persistent scene/camera/control ownership
+are implemented and automated checks pass.
+App/editor consumers, solver and capacity display have not migrated. Manual visual
+acceptance is outstanding. See [the rendering stage report](docs/STAGE_2C2B2_RENDERING_LIFECYCLE.md).

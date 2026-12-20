@@ -1,20 +1,21 @@
 import { createOrderedLatheGeometry } from '../utils/orderedLatheGeometry';
-import React, { useRef, useEffect } from 'react';
+import React, { useRef, useEffect, useMemo } from 'react';
 import * as THREE from 'three';
-import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer';
 import { OutlinePass } from 'three/examples/jsm/postprocessing/OutlinePass';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass';
 import { createDefaultCupProfile } from '../utils/defaultCupProfile';
 import { createCustomCupLatheProfile } from '../utils/customProfileCapacity';
-import { configureVesselCamera, setVesselCameraView } from '../utils/cameraView';
+import { prepareDerivedGeometry } from '../rendering/derivedGeometryAdapter';
+import { createVesselScene, disposePresentation } from '../rendering/vesselScene';
 import './Cylinder.css';
 import DimensionOverlay from './DimensionOverlay';
 import { getDimensionLayout } from '../utils/dimensionLayout';
 import { createTechnicalStippleMaterial } from '../rendering/technicalStippleMaterial';
 
 const Cylinder = ({
+  derivedGeometry,
   diameter,
   height,
   thickness,
@@ -37,122 +38,102 @@ const Cylinder = ({
   materialRoughness = 0.8,
   flatShading = false
 }) => {
+  const fillY = fillLine?.y, fillRadius = fillLine?.radius;
   const mountRef = useRef(null);
   const dimensionOverlayRef = useRef(null);
   const dimensionsVisibleRef = useRef(showDimensions);
   dimensionsVisibleRef.current = showDimensions;
-  const rendererRef = useRef(null);
-  const rafRef = useRef(0); // track animation frame
-  const cameraViewRef = useRef(null);
-  const viewControlRef = useRef(null);
+  const runtimeRef = useRef(null);
+  const currentFrameRef = useRef(null);
+  const adapted = useMemo(() => derivedGeometry === undefined ? null : prepareDerivedGeometry(derivedGeometry), [derivedGeometry]);
+  const physicalHeight = adapted ? adapted.measurements?.height ?? 0 : height;
+  const physicalDiameter = adapted ? adapted.measurements?.diameter ?? 0 : diameter;
+  const viewSettings = useRef({ zoom, preserveDraftView });
+  viewSettings.current = { zoom, preserveDraftView };
 
   useEffect(() => {
     const mount = mountRef.current;
-    if (!mount) return;
-
-    console.log('Cylinder useEffect - customProfile:', customProfile);
-
-
-
-    // Scene, Camera, Renderer
-    const scene = new THREE.Scene();
-    const camera = new THREE.PerspectiveCamera(50, Math.max(1, mount.clientWidth) / Math.max(1, mount.clientHeight), 0.1, 1000);
-    const renderer = rendererRef.current || new THREE.WebGLRenderer({
-      antialias: true,
-      alpha: true,
-      powerPreference: "high-performance"
+    const runtime = createVesselScene(mount, (camera, presentation) => {
+      if (!dimensionsVisibleRef.current || !presentation?.dimensions) return;
+      camera.updateMatrixWorld();
+      const d = presentation.dimensions;
+      dimensionOverlayRef.current?.update(getDimensionLayout(camera, d.bounds, d.height, d.diameter,
+        d.widestY, mount.clientWidth, mount.clientHeight, d.centerY));
     });
-    rendererRef.current = renderer;
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-    renderer.setSize(mount.clientWidth, mount.clientHeight);
-    mount.appendChild(renderer.domElement);
+    runtimeRef.current = runtime;
+    return () => { runtime.dispose(); runtimeRef.current = null; };
+  }, []);
 
-    // Add this line to update camera aspect ratio:
-    camera.aspect = Math.max(1, mount.clientWidth) / Math.max(1, mount.clientHeight);
-    camera.updateProjectionMatrix();
-
-    // Orbit Controls
-    const controls = new OrbitControls(camera, renderer.domElement);
-    controls.enableDamping = true;
-    controls.dampingFactor = 0.25;
-
-    // Keep all orbit gestures anchored to the centred vessel.
-    controls.enablePan = false;
-    controls.minPolarAngle = 0.001;
-    controls.maxPolarAngle = sectionKind === 'complete-exterior' ? Math.PI - .001 : Math.PI / 2;
-    controls.touches.TWO = THREE.TOUCH.DOLLY_ROTATE;
-    let framing = configureVesselCamera(camera, controls, {
-      height, diameter, zoom, savedView: cameraViewRef.current,
-      preserveVisualScale: true, preserveDraftView
-    });
-    viewControlRef.current = view => setVesselCameraView(camera, controls, framing, view);
-
-    // Lighting
-    const ambientLight = new THREE.AmbientLight(0xffffff, 0.5);
-    scene.add(ambientLight);
-    const directionalLight = new THREE.DirectionalLight(0xffffff, 1);
-    directionalLight.position.set(0, height, Math.max(diameter, height));
-    scene.add(directionalLight);
-
+  useEffect(() => {
+    const runtime = runtimeRef.current;
+    const mount = mountRef.current;
+    if (!runtime || !mount || (adapted && !adapted.available)) return;
+    const { scene, camera, renderer } = runtime;
+    const group = new THREE.Group();
     let points = [];
     let outlineComposer = null;
     let outlinePass = null;
 
-    if (customProfile && customProfile.length > 0) {
-      console.log('Using custom profile with', customProfile.length, 'points:', customProfile);
-      // Use imported SVG profile
-      try {
-        const validProfile = sectionKind === 'complete-exterior' ? customProfile : customProfile
-          .filter(point => point && typeof point.x === 'number' && typeof point.y === 'number')
-          .map(point => ({ x: Math.abs(point.x), y: point.y }));
+    if (adapted) {
+      points = adapted.points.map(point => new THREE.Vector2(point.x, point.y));
+    } else {
+      if (customProfile && customProfile.length > 0) {
+        console.log('Using custom profile with', customProfile.length, 'points:', customProfile);
+        // Use imported SVG profile
+        try {
+          const validProfile = sectionKind === 'complete-exterior' ? customProfile : customProfile
+            .filter(point => point && typeof point.x === 'number' && typeof point.y === 'number')
+            .map(point => ({ x: Math.abs(point.x), y: point.y }));
 
-        console.log('Converted profile points:', validProfile);
+          console.log('Converted profile points:', validProfile);
 
-        if (validProfile.length > 0) {
-          points = createCustomCupLatheProfile(validProfile, height, diameter, thickness, rimRadius, sectionKind)
-            .map(point => new THREE.Vector2(point.x, point.y));
-          console.log('After validation:', points);
-        } else {
-          throw new Error('No valid points in custom profile');
+          if (validProfile.length > 0) {
+            points = createCustomCupLatheProfile(validProfile, height, diameter, thickness, rimRadius, sectionKind)
+              .map(point => new THREE.Vector2(point.x, point.y));
+            console.log('After validation:', points);
+          } else {
+            throw new Error('No valid points in custom profile');
+          }
+        } catch (error) {
+          console.warn('Invalid custom profile, using default:', error);
+          points = createDefaultProfile();
         }
-      } catch (error) {
-        console.warn('Invalid custom profile, using default:', error);
+      } else {
+        console.log('No custom profile, using default');
         points = createDefaultProfile();
       }
-    } else {
-      console.log('No custom profile, using default');
-      points = createDefaultProfile();
-    }
 
-    // Validate that all points are proper THREE.Vector2 objects
-    const validPoints = points.filter(point =>
-      point instanceof THREE.Vector2 &&
-      typeof point.x === 'number' &&
-      typeof point.y === 'number' &&
-      !isNaN(point.x) && !isNaN(point.y)
-    );
+      // Validate that all points are proper THREE.Vector2 objects
+      const validPoints = points.filter(point =>
+        point instanceof THREE.Vector2 &&
+        typeof point.x === 'number' &&
+        typeof point.y === 'number' &&
+        !isNaN(point.x) && !isNaN(point.y)
+      );
 
-    console.log('Valid points for LatheGeometry:', validPoints);
+      console.log('Valid points for LatheGeometry:', validPoints);
 
-    if (validPoints.length < 3) {
-      console.warn('Not enough valid points, using default profile');
-      points = createDefaultProfile();
-    } else {
-      points = validPoints;
-    }
-
-    console.log('Final points passed to LatheGeometry:', points.map(p => `(${p.x}, ${p.y})`));
-
-    // Hard-cap profile density to avoid huge vertical face counts
-    const MAX_PROFILE_POINTS = 400; // adjust as needed (lower => fewer vertical faces)
-    if (sectionKind !== 'complete-exterior' && points.length > MAX_PROFILE_POINTS) {
-      const decimated = [];
-      for (let i = 0; i < MAX_PROFILE_POINTS; i++) {
-        const idx = Math.round((i / (MAX_PROFILE_POINTS - 1)) * (points.length - 1));
-        decimated.push(points[idx]);
+      if (validPoints.length < 3) {
+        console.warn('Not enough valid points, using default profile');
+        points = createDefaultProfile();
+      } else {
+        points = validPoints;
       }
-      points = decimated;
-      console.warn(`[Lathe] Decimated profile to ${points.length} points`);
+
+      console.log('Final points passed to LatheGeometry:', points.map(p => `(${p.x}, ${p.y})`));
+
+      // Hard-cap profile density to avoid huge vertical face counts
+      const MAX_PROFILE_POINTS = 400; // adjust as needed (lower => fewer vertical faces)
+      if (sectionKind !== 'complete-exterior' && points.length > MAX_PROFILE_POINTS) {
+        const decimated = [];
+        for (let i = 0; i < MAX_PROFILE_POINTS; i++) {
+          const idx = Math.round((i / (MAX_PROFILE_POINTS - 1)) * (points.length - 1));
+          decimated.push(points[idx]);
+        }
+        points = decimated;
+        console.warn(`[Lathe] Decimated profile to ${points.length} points`);
+      }
+
     }
 
     // Before creating LatheGeometry (right above new THREE.LatheGeometry)
@@ -164,17 +145,20 @@ const Cylinder = ({
     }
 
     // Create geometry using LatheGeometry
-    const geometry = sectionKind === 'complete-exterior' ? createOrderedLatheGeometry(points, radialSegments) : new THREE.LatheGeometry(points, radialSegments);
-    geometry.translate(0, -height / 2, 0);
+    const ordered = adapted ? adapted.ordered : sectionKind === 'complete-exterior';
+    const geometry = ordered ? createOrderedLatheGeometry(adapted?.boundary || points, radialSegments) : new THREE.LatheGeometry(points, radialSegments);
+    const centerY = adapted ? adapted.frame.centerY : height / 2;
+    geometry.translate(0, -centerY, 0);
+    const visibleFillLine = adapted?.ordered ? null : adapted?.fillLine ?? { y: fillY, radius: fillRadius };
 
-    if (showFillLine && fillLine?.radius > 0) {
-      const radius = Math.max(0, fillLine.radius - 0.05);
+    if (showFillLine && visibleFillLine?.radius > 0) {
+      const radius = Math.max(0, visibleFillLine.radius - 0.05);
       const ringPoints = [];
       for (let i = 0; i < 128; i++) {
         const angle = (i / 128) * Math.PI * 2;
         ringPoints.push(new THREE.Vector3(
           radius * Math.cos(angle),
-          fillLine.y - height / 2,
+          visibleFillLine.y - centerY,
           radius * Math.sin(angle)
         ));
       }
@@ -184,7 +168,7 @@ const Cylinder = ({
         transparent: opacity < 1,
         opacity
       });
-      scene.add(new THREE.LineLoop(ringGeometry, ringMaterial));
+      group.add(new THREE.LineLoop(ringGeometry, ringMaterial));
     }
 
     // Add surface roughness using deterministic noise
@@ -217,7 +201,7 @@ const Cylinder = ({
 
     geometry.computeBoundingBox();
     const widestPoint = points.reduce((widest, point) => point.x > widest.x ? point : widest, points[0]);
-    const widestY = widestPoint.y - height / 2;
+    const widestY = (adapted ? adapted.widestY : widestPoint.y) - centerY;
 
     if (renderMode === 'surface') {
       const material = new THREE.MeshStandardMaterial({
@@ -230,17 +214,17 @@ const Cylinder = ({
         flatShading: flatShading,
       });
       const mesh = new THREE.Mesh(geometry, material);
-      scene.add(mesh);
+      group.add(mesh);
     } else if (renderMode === 'technical') {
       const technicalMesh = new THREE.Mesh(geometry, createTechnicalStippleMaterial({
-        height, diameter, dotSize: technicalGrainScale, density: technicalStippleDensity,
+        height: physicalHeight, diameter: physicalDiameter, dotSize: technicalGrainScale, density: technicalStippleDensity,
         contrast: technicalGrainIntensity, shadingStrength: technicalShadingStrength
       }));
 
-      scene.add(technicalMesh);
+      group.add(technicalMesh);
 
       const featureEdges = new THREE.EdgesGeometry(geometry, 18);
-      scene.add(new THREE.LineSegments(featureEdges, new THREE.LineBasicMaterial({
+      group.add(new THREE.LineSegments(featureEdges, new THREE.LineBasicMaterial({
         color: strokeColor || 0x363636,
         transparent: opacity < 1,
         opacity: opacity
@@ -272,85 +256,53 @@ const Cylinder = ({
         linewidth: 1
       });
       const wireframe = new THREE.LineSegments(edges, material);
-      scene.add(wireframe);
+      group.add(wireframe);
     }
 
-    const resize = () => {
-      const width = mount.clientWidth, viewportHeight = mount.clientHeight;
-      if (!width || !viewportHeight) return;
-      const savedView = {
-        offset: camera.position.clone().sub(controls.target).toArray(),
-        fitDistance: framing.distance,
-        zoom
-      };
-      camera.aspect = width / viewportHeight;
-      framing = configureVesselCamera(camera, controls, { height, diameter, zoom, savedView, preserveDraftView });
-      renderer.setSize(width, viewportHeight);
-      outlineComposer?.setSize(width, viewportHeight);
-    };
-    const observer = new ResizeObserver(resize);
-    observer.observe(mount);
-
-    // Animation Loop
-    const animate = () => {
-      rafRef.current = requestAnimationFrame(animate); // store id
-      controls.update();
-      if (dimensionsVisibleRef.current) {
-        camera.updateMatrixWorld();
-        dimensionOverlayRef.current?.update(getDimensionLayout(
-          camera, geometry.boundingBox, height, diameter, widestY, mount.clientWidth, mount.clientHeight
-        ));
+    const drawableBox = geometry.boundingBox;
+    const frame = adapted ? {
+      height: drawableBox.max.y - drawableBox.min.y,
+      diameter: 2 * Math.max(Math.abs(drawableBox.min.x), Math.abs(drawableBox.max.x), Math.abs(drawableBox.min.z), Math.abs(drawableBox.max.z))
+    } : { height, diameter };
+    const dimensionBounds = adapted ? new THREE.Box3(
+      new THREE.Vector3(-physicalDiameter / 2, adapted.exteriorMinY - centerY, -physicalDiameter / 2),
+      new THREE.Vector3(physicalDiameter / 2, adapted.exteriorMinY + physicalHeight - centerY, physicalDiameter / 2)
+    ) : drawableBox;
+    let disposed = false;
+    const presentation = {
+      group, composer: outlineComposer, frame, ordered,
+      dimensions: (!adapted || adapted.measurements) ? { bounds: dimensionBounds, height: physicalHeight, diameter: physicalDiameter,
+        widestY, centerY: adapted ? adapted.exteriorMinY + physicalHeight / 2 - centerY : 0 } : null,
+      dispose() {
+        if (disposed) return;
+        disposed = true;
+        disposePresentation(group, [geometry], outlineComposer);
       }
-      if (outlineComposer) outlineComposer.render();
-      else renderer.render(scene, camera);
     };
-    animate();
-
-    // Cleanup
-    return () => {
-      cameraViewRef.current = {
-        offset: camera.position.clone().sub(controls.target).toArray(),
-        fitDistance: framing.distance,
-        zoom,
-        dimensions: { height, diameter }
-      };
-      cancelAnimationFrame(rafRef.current); // stop loop
-      rafRef.current = 0;
-      outlinePass?.dispose?.();
-      outlineComposer?.dispose();
-      observer.disconnect();
-      controls.dispose();
-      viewControlRef.current = null;
-      scene.traverse(object => {
-        object.geometry?.dispose();
-        const materials = Array.isArray(object.material) ? object.material : [object.material];
-        materials.forEach(material => material?.dispose());
-      });
-    };
+    runtime.setPresentation(presentation);
+    runtime.setFraming({ ...frame, ordered, ...viewSettings.current });
+    currentFrameRef.current = { ...frame, ordered };
+    return () => { runtime.clearPresentation(presentation); currentFrameRef.current = null; };
 
     function createDefaultProfile() {
       return createDefaultCupProfile(height, diameter, thickness, rimRadius).points
         .map(point => new THREE.Vector2(point.x, point.y));
     }
 
-  }, [diameter, height, thickness, rimRadius, strokeColor, renderMode, technicalGrainIntensity, technicalGrainScale, technicalStippleDensity, technicalShadingStrength, roughness, zoom, customProfile, sectionKind, preserveDraftView, opacity, metalness, materialRoughness, flatShading, showFillLine, fillLine?.y, fillLine?.radius]);
+  }, [diameter, height, thickness, rimRadius, strokeColor, renderMode, technicalGrainIntensity, technicalGrainScale, technicalStippleDensity, technicalShadingStrength, roughness, customProfile, sectionKind, adapted, physicalHeight, physicalDiameter, opacity, metalness, materialRoughness, flatShading, showFillLine, fillY, fillRadius]);
 
-  useEffect(() => () => {
-    const renderer = rendererRef.current;
-    renderer?.dispose();
-    renderer?.forceContextLoss();
-    renderer?.domElement.remove();
-    rendererRef.current = null;
-  }, []);
+  useEffect(() => {
+    if (currentFrameRef.current) runtimeRef.current?.setFraming({ ...currentFrameRef.current, zoom, preserveDraftView });
+  }, [zoom, preserveDraftView]);
 
   return (
     <div className="vessel-viewport">
       <div ref={mountRef} className="vessel-canvas" />
-      <DimensionOverlay ref={dimensionOverlayRef} height={height} diameter={diameter} visible={showDimensions} />
+      <DimensionOverlay ref={dimensionOverlayRef} height={physicalHeight} diameter={physicalDiameter} visible={showDimensions && (!adapted || !!adapted.measurements)} />
       <div className="camera-controls" role="group" aria-label="Camera view">
-        <button onClick={() => viewControlRef.current?.('default')} title="Return to the default viewpoint">Default</button>
-        <button onClick={() => viewControlRef.current?.('top')} title="Look down into the vessel">Top</button>
-        <button onClick={() => viewControlRef.current?.('fit')} title="Fit the whole vessel while keeping the viewing angle">Fit</button>
+        <button onClick={() => runtimeRef.current?.setView('default')} title="Return to the default viewpoint">Default</button>
+        <button onClick={() => runtimeRef.current?.setView('top')} title="Look down into the vessel">Top</button>
+        <button onClick={() => runtimeRef.current?.setView('fit')} title="Fit the whole vessel while keeping the viewing angle">Fit</button>
         <button className="dimension-toggle" aria-pressed={showDimensions} onClick={() => onDimensionsChange?.(!showDimensions)}>
           {showDimensions ? 'Hide dimensions' : 'Show dimensions'}
         </button>
