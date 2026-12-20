@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useLayoutEffect, useRef, useState } from 'react';
 import { readProject } from '../utils/wareDocument';
 
 const fileTypes = [{ description: 'Ware project', accept: { 'application/json': ['.json'] } }];
@@ -7,7 +7,7 @@ const safeName = name => Array.from(nameFromFile(name.trim()))
   .map(char => char.charCodeAt(0) < 32 || '<>:"/\\|?*'.includes(char) ? '-' : char)
   .join('').replace(/\.+$/, '') || 'Untitled vessel';
 
-export default function ProjectFiles({ getProject, onLoad }) {
+export default function ProjectFiles({ getProject, onLoad, sessionId }) {
   const [name, setName] = useState('Untitled vessel');
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState('');
@@ -16,9 +16,16 @@ export default function ProjectFiles({ getProject, onLoad }) {
   const inputRef = useRef(null);
   const protectedSourceRef = useRef(null);
   const migratedRef = useRef(false);
+  // Buttons normally serialize file operations. A pending picker or fallback
+  // change can still overlap another read. Only the newest read owns adoption.
+  const pendingOpen = useRef(null);
+  const saving = useRef(false);
+  useLayoutEffect(() => () => { pendingOpen.current = null; }, []);
   const canChooseLocation = typeof window.showSaveFilePicker === 'function';
 
   const save = async (saveAs = false) => {
+    if (pendingOpen.current || saving.current) return;
+    saving.current = true;
     setError('');
     setBusy(true);
     // Capture the vessel at the time Save was clicked.
@@ -72,54 +79,62 @@ export default function ProjectFiles({ getProject, onLoad }) {
     } catch (err) {
       if (err.name !== 'AbortError') setError(`Could not save: ${err.message}`);
     } finally {
+      saving.current = false;
       setBusy(false);
     }
   };
 
-  const loadFile = async (file, handle = null) => {
-    // Parse and validate before changing either the vessel or its save destination.
-    const patch = readProject(JSON.parse(await file.text()));
-    onLoad(patch);
-    handleRef.current = handle;
-    migratedRef.current = patch.requiresSaveAs;
-    protectedSourceRef.current = patch.requiresSaveAs ? { handle, name:file.name } : null;
-    setName(nameFromFile(file.name) || patch.projectName || 'Untitled vessel');
-    const conflicts = Object.values(patch.document.designs).some(d => d.profile.conflict);
-    setStatus(`Opened ${file.name}${conflicts ? ' — profile curves and samples differ; original outline retained.' : ''}`);
-  };
-
-  const open = async () => {
-    if (typeof window.showOpenFilePicker !== 'function') {
+  const open = async (upload = null) => {
+    if (saving.current) return;
+    if (!upload && typeof window.showOpenFilePicker !== 'function') {
       inputRef.current?.click();
       return;
     }
+    const request = {};
+    pendingOpen.current = request;
     setError('');
     setBusy(true);
     try {
-      const [handle] = await window.showOpenFilePicker({ id: 'vessel-project', multiple: false, types: fileTypes });
-      await loadFile(await handle.getFile(), handle);
+      let handle = null;
+      let file = upload;
+      if (!file) {
+        [handle] = await window.showOpenFilePicker({ id: 'vessel-project', multiple: false, types: fileTypes });
+        if (pendingOpen.current !== request) return;
+        file = await handle.getFile();
+        if (pendingOpen.current !== request) return;
+      }
+      const text = await file.text();
+      if (pendingOpen.current !== request) return;
+
+      // Decode and validate before replacing either the session or destination.
+      const patch = readProject(JSON.parse(text));
+      if (onLoad(patch) === false) return;
+      handleRef.current = handle;
+      migratedRef.current = patch.requiresSaveAs;
+      protectedSourceRef.current = patch.requiresSaveAs ? { handle, name: file.name } : null;
+      setName(nameFromFile(file.name) || patch.projectName || 'Untitled vessel');
+      const conflicts = Object.values(patch.document.designs).some(d => d.profile.conflict);
+      setStatus(`Opened ${file.name}${conflicts ? ' — profile curves and samples differ; original outline retained.' : ''}`);
     } catch (err) {
-      if (err.name !== 'AbortError') setError(`Could not open: ${err.message}`);
+      if (pendingOpen.current === request && err.name !== 'AbortError') setError(`Could not open: ${err.message}`);
     } finally {
-      setBusy(false);
+      if (pendingOpen.current === request) {
+        pendingOpen.current = null;
+        setBusy(false);
+      }
     }
   };
 
-  const handleUpload = async event => {
+  const handleUpload = event => {
     const file = event.target.files?.[0];
     event.target.value = '';
-    if (!file) return;
-    setBusy(true);
-    setError('');
-    try { await loadFile(file); }
-    catch (err) { setError(`Could not open: ${err.message}`); }
-    finally { setBusy(false); }
+    if (file) open(file);
   };
 
   return (
     <div className="project-files">
       <label htmlFor="project-name">Project name</label>
-      <input id="project-name" value={name} disabled={busy} onChange={event => {
+      <input key={sessionId} id="project-name" value={name} disabled={busy} onChange={event => {
         setName(event.target.value);
         handleRef.current = null;
         setStatus('');
@@ -128,11 +143,11 @@ export default function ProjectFiles({ getProject, onLoad }) {
       <div className="project-actions">
         <button disabled={busy} onClick={() => save()}>{canChooseLocation ? 'Save' : 'Download'}</button>
         {canChooseLocation && <button disabled={busy} onClick={() => save(true)}>Save as…</button>}
-        <button disabled={busy} onClick={open}>Open…</button>
+        <button disabled={busy} onClick={() => open()}>Open…</button>
       </div>
       {!canChooseLocation && <p className="file-help">Files use your browser’s download location. Enable “Ask where to save” in browser settings to choose a folder each time.</p>}
       <p className="file-status" role={error ? 'alert' : 'status'}>{busy ? 'Working…' : error || status}</p>
-      <input ref={inputRef} type="file" accept=".json,application/json" onChange={handleUpload} hidden aria-label="Open Vessel project" />
+      <input key={`open-${sessionId}`} ref={inputRef} type="file" accept=".json,application/json" onChange={handleUpload} hidden aria-label="Open Vessel project" />
     </div>
   );
 }

@@ -1,6 +1,8 @@
 import React from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import App from './App';
+import defaultProject from './testFixtures/step0/default.json';
+import { readProject } from './utils/wareDocument';
 import { deriveDesignGeometry } from './domain/deriveDesignGeometry';
 
 const mockOwners = [];
@@ -57,5 +59,43 @@ test('published drafts are isolated, discarded on cancel, and do not evaluate un
   const drafts = mockOwners.filter(item => item.context === 'draft');
   expect(drafts).toHaveLength(2);
   expect(drafts[1].owner.getSnapshot().revision).toBe(1);
+  expect(deriveDesignGeometry).not.toHaveBeenCalled();
+});
+
+test('only accepted opens advance session identity and retired draft callbacks cannot touch a new draft', async () => {
+  const doc = readProject(defaultProject).document;
+  const upload = async data => {
+    const file = { name: 'same.json', text: async () => JSON.stringify(data) };
+    fireEvent.change(screen.getByLabelText('Open Vessel project'), { target: { files: [file] } });
+    if (data === doc) await screen.findByText('Opened same.json');
+    else await screen.findByText(/Could not open/);
+  };
+  const edit = () => fireEvent.click(screen.getByRole('button', { name: 'Edit profile' }));
+  render(<App />);
+  await upload(doc);
+  edit();
+  const old = mockEditor;
+  const first = current().getSnapshot();
+  await upload({});
+  expect(current().getSnapshot()).toBe(first);
+  expect(screen.getByText('Cancel draft')).toBeInTheDocument();
+  await upload(doc);
+  expect(screen.queryByText('Cancel draft')).toBeNull();
+  edit();
+  const second = current().getSnapshot();
+  expect(second.sessionId).not.toBe(first.sessionId);
+  expect(second.design).toEqual(first.design);
+  const draft = mockOwners.filter(item => item.context === 'draft')[1].owner;
+  const published = draft.getSnapshot();
+  expect(published.sessionId).toBe(second.sessionId);
+  act(() => {
+    old.onChange({ ...old.initialModel, anchors: [] });
+    old.onApply('', old.initialModel);
+    old.onCancel();
+  });
+  expect(draft.getSnapshot()).toBe(published);
+  expect(current().getSnapshot()).toBe(second);
+  fireEvent.click(screen.getByText('Cancel draft'));
+  expect(screen.getByRole('button', { name: 'Undo' })).toBeDisabled();
   expect(deriveDesignGeometry).not.toHaveBeenCalled();
 });

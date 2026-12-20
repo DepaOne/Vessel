@@ -1,23 +1,43 @@
 import { MAX_PROFILE_SOURCE_POINTS } from '../utils/profileLimits';
 import { normalizeExterior, validateExterior } from '../utils/orderedExternalProfile';
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useLayoutEffect } from 'react';
 import { sampleOrderedSvgPath } from '../utils/orderedSvgProfile';
 
-const SVGImporter = ({ onProfileImported }) => {
+function discardRead(pending) {
+    const reader = pending.current;
+    pending.current = null;
+    reader?.abort?.();
+}
+
+const SVGImporter = ({ onProfileImported, revision, editing }) => {
     const [importError, setImportError] = useState('');
     const [svgContent, setSvgContent] = useState('');
     const [rawPoints, setRawPoints] = useState([]);
     const [normalizedPoints, setNormalizedPoints] = useState([]);
     const fileInputRef = useRef(null);
 
+    const pendingReader = useRef(null);
+    const importProfile = useRef(onProfileImported);
+    useLayoutEffect(() => { importProfile.current = onProfileImported; }, [onProfileImported]);
+    // A newer selection, design revision, draft or session supersedes this read.
+    useLayoutEffect(() => () => discardRead(pendingReader), [revision, editing]);
+
     const handleFileUpload = (event) => {
         const file = event.target.files[0];
+        event.target.value = '';
+        if (file) discardRead(pendingReader);
         if (file && file.type === 'image/svg+xml') {
             const reader = new FileReader();
+            pendingReader.current = reader;
             reader.onload = (e) => {
-                const svgText = e.target.result;
-                setSvgContent(svgText);
-                parseProfile(svgText);
+                if (pendingReader.current !== reader) return;
+                pendingReader.current = null;
+                parseProfile(e.target.result);
+            };
+            reader.onerror = () => {
+                if (pendingReader.current !== reader) return;
+                pendingReader.current = null;
+                setImportError('Could not read SVG file.');
             };
             reader.readAsText(file);
         }
@@ -107,12 +127,13 @@ const SVGImporter = ({ onProfileImported }) => {
                 if (points.length > MAX_PROFILE_SOURCE_POINTS) throw new Error('Imported profiles support up to 10,000 sampled points. No points have been removed.');
                 const validation = validateExterior(points);
                 if (!validation.valid) throw new Error(`Invalid exterior: ${validation.reason}`);
+                if (importProfile.current(points, { sectionKind:'complete-exterior' }) === false) return;
                 setImportError('');
+                setSvgContent(svgText);
 
                 // Update outputs
                 setRawPoints(points);
                 setNormalizedPoints(points);
-                onProfileImported(points, { sectionKind:'complete-exterior' });
             }
         } catch (error) {
             setImportError(error.message);
@@ -174,6 +195,7 @@ const SVGImporter = ({ onProfileImported }) => {
                 type="file"
                 ref={fileInputRef}
                 accept=".svg"
+                aria-label="Select SVG profile"
                 onChange={handleFileUpload}
                 style={{ display: 'none' }}
             />

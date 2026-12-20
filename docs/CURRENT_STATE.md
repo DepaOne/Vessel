@@ -8,17 +8,16 @@ historical audit. The external Desktop knowledge-base bundle is a dated snapshot
 
 - Branch `feature/ordered-profile-geometry` tracks
   `origin/feature/ordered-profile-geometry`.
-- This 2C.2b.3a.2 checkpoint follows `c5b54e3` (3a.1 handover),
-  `f666b10` ([geometry hardening](STAGE_2C2B3A1_GEOMETRY_HARDENING.md)) and
-  `92c7fd5` ([integration audit](STAGE_2C2B3A_INTEGRATION_AUDIT.md)).
+- The 2C.2b.3a.3 checkpoint follows `9f8d9f7`
+  ([isolated solver hardening](STAGE_2C2B3A2_SOLVER_HARDENING.md)).
 
 ## Active stage
 
-**[2C.2b.3a.2 solver hardening](STAGE_2C2B3A2_SOLVER_HARDENING.md) is implemented,
-verified and checkpointed.** The isolated seven-intention adapter
-uses bounded unified trials and verifies the actual rounded geometry. The
-9 mL reproduction achieves 8.996916 mL at H28.19 Ø29.10. All 114 historical
-Step 2A cases match exactly.
+**[2C.2b.3a.3 document-session isolation](STAGE_2C2B3A3_SESSION_ISOLATION.md)
+is implemented, automatically tested and checkpointed.** Accepted opens
+reset all per-design history, pending transactions, drafts, inspector text and
+errors using the existing geometry session. Failed and cancelled opens retain
+the session. Save and Save As retain history and migration protection.
 
 Production still uses 1C and the existing parameter path, including the
 98.285 mL false solution. App and ProfileWorkspace [publish snapshots](STAGE_2C2B1_GEOMETRY_LIFECYCLE.md)
@@ -27,16 +26,17 @@ is active with manual acceptance still open.
 
 ## Worktree and verification
 
-- The checkpoint excludes the unrelated root README edit and untracked
-  `AGENTS.md`, `WARE_GEOMETRY_RD.md`
-  and `docs/STAGE_2C1D1B_OFFSET_ENGINE_PROPOSAL.md`.
-- Focused 11 suites / 459 passed. Full 44 suites / 803 passed, one optional
+- Stage changes cover App, ProjectFiles, SVGImporter, two workflow suites,
+  the stage report and this handover. Unrelated root README edit and untracked
+  `AGENTS.md`, `WARE_GEOMETRY_RD.md` and
+  `docs/STAGE_2C1D1B_OFFSET_ENGINE_PROPOSAL.md` remain untouched.
+- Focused 13 suites / 95 passed. Full 45 suites / 817 passed, one optional
   reference skipped, 15 s Jest timeout. Changed-file lint, production build
   and whitespace checks passed. Existing warnings are in the report.
 
 ## Review point
 
-Stop before document-session history hardening. Production activation remains
-deferred. Same-ID history leakage, compatibility, residual feedback and dense
-slider performance remain open. The 4,999-point bowl solve took 605 ms locally.
-No history, persistence, renderer, offset or rim policy changes.
+The [real-browser checks](STAGE_2C2B3A3_SESSION_ISOLATION.md#outstanding-real-browser-acceptance)
+for file handling, text undo and gestures remain open.
+Stop before performance architecture work or production activation.
+Compatibility, residual feedback and dense slider performance remain open.

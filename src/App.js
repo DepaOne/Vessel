@@ -64,7 +64,8 @@ function App() {
   const [showFillLine, setShowFillLine] = useState(false);
   const [roughness, setRoughness] = useState(0.00);
   const [editableProfile, setEditableProfile] = useState(null);
-  const [isEditing, setIsEditing] = useState(false);
+  const [editorTransaction, setEditorTransaction] = useState(null);
+  const isEditing = editorTransaction !== null;
   const [sectionKind, setSectionKind] = useState(undefined);
   const [geometryError, setGeometryError] = useState('');
   const [customProfile, setCustomProfile] = useState(null); // expect { type:'svg-path', d: '...' }
@@ -79,15 +80,19 @@ function App() {
   const [lockRight, setLockRight] = useState(true);
 
   const documentRef = useRef(null);
-  const geometrySession = useRef(0);
+  const documentSession = useRef(0);
   const { snapshot: geometrySnapshot, publish: publishGeometry } = useGeometryOwnership('current');
+  // Rendered callbacks belong to this publication. Invalidate them synchronously
+  // at replacement, even before React unmounts the old controls and draft.
+  const sessionId = geometrySnapshot?.sessionId ?? 0;
   const publishDocumentGeometry = useCallback(document => {
     const placement = document?.placements.find(p => p.id === document.workspace.activePlacementId);
     const design = placement && document.designs[placement.designId];
-    if (design) publishGeometry(design, { sessionId: geometrySession.current });
+    if (design) publishGeometry(design, { sessionId: documentSession.current });
   }, [publishGeometry]);
   const historyRef = useRef(createDesignHistory(100));
-  const transactionRef = useRef(null);
+  const parameterRef = useRef(null);
+  const editorRef = useRef(null);
   const [, setHistoryRevision] = useState(0);
 
   const activeDesignId = () => {
@@ -141,6 +146,7 @@ function App() {
 
   // Save to file
   const getProject = useCallback(() => {
+    if (sessionId !== documentSession.current) throw new Error('The document has changed.');
     documentRef.current = updateDocument(documentRef.current, {
       customProfile, editableProfile, sectionKind,
       mirror, lockRight, preserveProfileProportions,
@@ -152,7 +158,7 @@ function App() {
     publishDocumentGeometry(documentRef.current);
     return documentRef.current;
   }, [
-    publishDocumentGeometry,
+    publishDocumentGeometry, sessionId,
     customProfile, editableProfile, sectionKind, mirror, lockRight, preserveProfileProportions,
     volume, height, diameter, thickness, fillLevel, rimRadius,
     activeView, zoom, renderMode, showFillLine, showDimensions, viewport,
@@ -164,6 +170,7 @@ function App() {
   const latestProject = useRef(getProject);
   latestProject.current = getProject;
   useEffect(() => {
+    if (sessionId !== documentSession.current) return;
     if (!documentRef.current) latestProject.current();
     const document = documentRef.current;
     const placement = document.placements.find(p => p.id === document.workspace.activePlacementId);
@@ -172,19 +179,26 @@ function App() {
       dimensions: { ...design.dimensions, height, diameter, thickness, rimRadius, fillLevel, volume },
       preferences: { ...design.preferences, mirror, lockRight, preserveProfileProportions },
       material: { ...design.material, opacity, metalness, roughness: materialRoughness, flatShading }
-    }, { sessionId: geometrySession.current });
-  }, [publishGeometry, height, diameter, thickness, rimRadius, fillLevel, volume,
+    }, { sessionId: documentSession.current });
+  }, [publishGeometry, sessionId, height, diameter, thickness, rimRadius, fillLevel, volume,
     mirror, lockRight, preserveProfileProportions, opacity, metalness, materialRoughness, flatShading]);
 
   const loadProject = (patch) => {
-    geometrySession.current++;
+    // ProjectFiles has fully decoded and validated the incoming document.
+    // Reopening the very same project also starts with no past or future.
+    if (sessionId !== documentSession.current) return false;
+    documentSession.current++;
+    parameterRef.current = null;
+    editorRef.current = null;
+    setHistoryAndRef(createDesignHistory(100));
+    setGeometryError('');
     documentRef.current = patch.document;
     publishDocumentGeometry(patch.document);
     // Apply to state
     setCustomProfile(patch.customProfile);
     setSectionKind(patch.sectionKind);
     setEditableProfile(patch.editableProfile);
-    setIsEditing(false);
+    setEditorTransaction(null);
     setMirror(patch.mirror);
     setLockRight(patch.lockRight);
     setPreserveProfileProportions(patch.preserveProfileProportions);
@@ -213,7 +227,7 @@ function App() {
   };
 
   const beginParameterTransaction = (parameter) => {
-    if (transactionRef.current) return;
+    if (sessionId !== documentSession.current || editorRef.current || parameterRef.current) return;
     const design = currentDesignSnapshot();
     if (!design) return;
     const labels = {
@@ -225,24 +239,31 @@ function App() {
       fillPercentage: 'Change fill percentage',
       preserveProfileProportions: 'Change proportion lock'
     };
-    transactionRef.current = beginDesignTransaction(design.id, design, labels[parameter] || 'Change design');
+    parameterRef.current = beginDesignTransaction(design.id, design, labels[parameter] || 'Change design');
   };
 
   const commitParameterTransaction = () => {
-    if (!transactionRef.current) return;
-    const designId = transactionRef.current.designId;
+    if (sessionId !== documentSession.current || !parameterRef.current) return;
+    const designId = parameterRef.current.designId;
     const after = documentRef.current?.designs?.[designId] || null;
-    if (after) setHistoryAndRef(commitDesignTransaction(historyRef.current, transactionRef.current, after));
-    transactionRef.current = null;
+    if (after) setHistoryAndRef(commitDesignTransaction(historyRef.current, parameterRef.current, after));
+    parameterRef.current = null;
   };
 
-  const cancelParameterTransaction = () => { transactionRef.current = null; };
+  const ownsDraft = () => sessionId === documentSession.current && editorTransaction && editorRef.current === editorTransaction;
+
+  const cancelProfileTransaction = () => {
+    if (!ownsDraft()) return;
+    editorRef.current = null;
+    setEditorTransaction(null);
+  };
 
   // Keep the existing React state/view bridge for Step 2A. Document identity is
   // established once; individual adjustments neither clone nor derive the file.
   const applyParameterEdit = (parameter, value) => {
+    if (sessionId !== documentSession.current || editorRef.current) return;
     try {
-      const directBefore = transactionRef.current ? null : currentDesignSnapshot();
+      const directBefore = parameterRef.current ? null : currentDesignSnapshot();
       const document = documentRef.current || getProject();
       const placement = document.placements.find(p => p.id === document.workspace.activePlacementId);
       const current = {
@@ -277,7 +298,7 @@ function App() {
       setFillLevel(next.dimensions.fillLevel);
       setPreserveProfileProportions(next.preferences.preserveProfileProportions);
 
-      if (!transactionRef.current && directBefore) {
+      if (!parameterRef.current && directBefore) {
         const afterDesign = afterDocument.designs[activeDesignId()];
         if (afterDesign) {
           const labels = {
@@ -301,9 +322,12 @@ function App() {
   const updateProfileProportionLock = value => applyParameterEdit('preserveProfileProportions', value);
 
   const beginProfileTransaction = () => {
-    if (transactionRef.current) return;
+    if (sessionId !== documentSession.current || editorRef.current) return;
+    commitParameterTransaction();
     const design = currentDesignSnapshot();
-    if (design) transactionRef.current = beginDesignTransaction(design.id, design, 'Apply profile edit');
+    if (!design) return;
+    editorRef.current = beginDesignTransaction(design.id, design, 'Apply profile edit');
+    setEditorTransaction(editorRef.current);
   };
 
   const commitDirectDesignChange = (before, label, nextState) => {
@@ -317,7 +341,8 @@ function App() {
   };
 
   const undoDesign = () => {
-    if (transactionRef.current) commitParameterTransaction();
+    if (sessionId !== documentSession.current || editorRef.current) return;
+    commitParameterTransaction();
     const designId = activeDesignId();
     if (!designId) return;
     const result = undoDesignHistory(historyRef.current, designId);
@@ -327,7 +352,8 @@ function App() {
   };
 
   const redoDesign = () => {
-    if (transactionRef.current) commitParameterTransaction();
+    if (sessionId !== documentSession.current || editorRef.current) return;
+    commitParameterTransaction();
     const designId = activeDesignId();
     if (!designId) return;
     const result = redoDesignHistory(historyRef.current, designId);
@@ -337,6 +363,8 @@ function App() {
   };
 
   const resetToDefaultProfile = () => {
+    if (sessionId !== documentSession.current || editorRef.current) return;
+    commitParameterTransaction();
     const before = currentDesignSnapshot();
     const targetCapacity = getCapacityForUsableVolumeMl(volume, fillLevel);
     const dimensions = getDimensionsForCapacity(targetCapacity, height, diameter, thickness, rimRadius);
@@ -375,7 +403,7 @@ function App() {
   // Zoom controls: + to zoom in, - to zoom out
   useEffect(() => {
     const handleKeyDown = (e) => {
-      if (isEditing) return;
+      if (sessionId !== documentSession.current || editorRef.current) return;
       const target = e.target;
       const nativeTextInput = target?.isContentEditable || target?.tagName === 'TEXTAREA' ||
         (target?.tagName === 'INPUT' && ['text', 'number', 'email', 'search', 'tel', 'url', 'password'].includes(target.type));
@@ -404,7 +432,7 @@ function App() {
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isEditing]);
+  }, [isEditing, sessionId]);
 
   useEffect(() => {
     if (activeView !== '2D') return undefined;
@@ -436,8 +464,8 @@ function App() {
     console.log('🔄 customProfile state changed:', customProfile);
   }, [customProfile]);
 
-  // Also, let's make sure the handleProfileImported doesn't get recreated on every render:
-  const handleProfileImported = useCallback((points, metadata = {}) => {
+  const handleProfileImported = (points, metadata = {}) => {
+    if (sessionId !== documentSession.current || editorRef.current || parameterRef.current) return false;
     const importedKind = metadata.sectionKind;
     if (importedKind && !validateExterior(points).valid) throw new Error('Invalid external profile.');
     const before = currentDesignSnapshot();
@@ -460,13 +488,13 @@ function App() {
     setDiameter(nextDiameter);
     setVolume(nextVolume);
     setGeometryError('');
-  }, [height, diameter, volume, thickness, fillLevel, rimRadius, mirror, lockRight, preserveProfileProportions, activeView, zoom, renderMode, showFillLine, showDimensions, viewport, opacity, metalness, materialRoughness, flatShading, strokeColor, pathStrokeColor]);
+  };
 
-  const handleProfileFromEditor = useCallback((pathData, model) => {
+  const handleProfileFromEditor = (pathData, model) => {
+    if (!ownsDraft()) return;
     const { svgPathToPoints, normalizeProfile } = require('./utils/svgProfile');
     const norm = model ? sampleEditorProfile(model.anchors, model.sectionKind) : normalizeProfile(svgPathToPoints(pathData).points);
     if (!norm || norm.length < 2) return;
-    const before = transactionRef.current?.before || currentDesignSnapshot();
     const nextEditable = model ? identifyEditor(model, editableProfile) : null;
 
     const nextKind = model?.sectionKind;
@@ -497,18 +525,12 @@ function App() {
     setEditableProfile(nextEditable);
     setHeight(nextHeight); setDiameter(nextDiameter); setVolume(nextVolume);
     if (model) { setMirror(model.mirror); setLockRight(model.lockRight); }
-    setIsEditing(false); setActiveView('3D');
+    setEditorTransaction(null); setActiveView('3D');
     const designId = activeDesignId();
     const after = designId ? nextDocument.designs[designId] : null;
-    if (before && after) {
-      if (transactionRef.current) {
-        setHistoryAndRef(commitDesignTransaction(historyRef.current, transactionRef.current, after));
-        transactionRef.current = null;
-      } else {
-        setHistoryAndRef(pushDesignEdit(historyRef.current, designId, before, after, 'Apply profile edit'));
-      }
-    }
-  }, [publishDocumentGeometry, height, diameter, volume, thickness, fillLevel, rimRadius, editableProfile, mirror, lockRight, preserveProfileProportions, activeView, zoom, renderMode, showFillLine, showDimensions, viewport, opacity, metalness, materialRoughness, flatShading, strokeColor, pathStrokeColor]);
+    if (after) setHistoryAndRef(commitDesignTransaction(historyRef.current, editorTransaction, after));
+    editorRef.current = null;
+  };
 
   const construction = customProfile && sectionKind ? getCustomProfileInterior(customProfile, height, diameter, thickness, rimRadius, sectionKind) : null;
   const calculatedCapacity = customProfile
@@ -526,10 +548,10 @@ function App() {
         <ProfileWorkspace geometryDesign={geometrySnapshot?.design} geometrySessionId={geometrySnapshot?.sessionId} customProfile={customProfile} sectionKind={sectionKind} editableProfile={editableProfile}
           mirror={mirror} lockRight={lockRight} height={height} diameter={diameter}
           thickness={thickness} rimRadius={rimRadius} fillLevel={fillLevel}
-          strokeColor={strokeColor} zoom={zoom} renderMode={renderMode} technicalGrainIntensity={technicalGrainIntensity} technicalGrainScale={technicalGrainScale} technicalStippleDensity={technicalStippleDensity} technicalShadingStrength={technicalShadingStrength} showFillLine={showFillLine} showDimensions={showDimensions} onDimensionsChange={setShowDimensions}
+          strokeColor={strokeColor} zoom={zoom} renderMode={renderMode} technicalGrainIntensity={technicalGrainIntensity} technicalGrainScale={technicalGrainScale} technicalStippleDensity={technicalStippleDensity} technicalShadingStrength={technicalShadingStrength} showFillLine={showFillLine} showDimensions={showDimensions} onDimensionsChange={value => { if (ownsDraft()) setShowDimensions(value); }}
           roughness={roughness} opacity={opacity} metalness={metalness}
           materialRoughness={materialRoughness} flatShading={flatShading}
-          onApply={handleProfileFromEditor} onCancel={() => { cancelParameterTransaction(); setIsEditing(false); }} />
+          onApply={handleProfileFromEditor} onCancel={cancelProfileTransaction} />
       ) : null}
       <div className="container" hidden={isEditing} style={isEditing ? { display: 'none' } : undefined}>
         <div className="visualization-container">
@@ -599,12 +621,13 @@ function App() {
               </div>
             </div>
           </div>
-          <div className="inspector-content">
+          {/* Discard local numeric text, native input undo and SVG state only on Open. */}
+          <div className="inspector-content" key={sessionId}>
             <section className="inspector-section" aria-labelledby="section-profile">
               <h2 id="section-profile">Profile</h2>
-              <button className="edit-profile-button" onClick={() => { beginProfileTransaction(); setIsEditing(true); }}>Edit profile</button>
+              <button className="edit-profile-button" onClick={beginProfileTransaction}>Edit profile</button>
               {customProfile && !editableProfile && <p className="control-note">Imported outlines reopen as editable points.</p>}
-              <SVGImporter onProfileImported={handleProfileImported} />
+              <SVGImporter onProfileImported={handleProfileImported} revision={geometrySnapshot?.revision} editing={isEditing} />
               {customProfile && (
                 <div>
                   <button onClick={resetToDefaultProfile}>
@@ -845,7 +868,7 @@ function App() {
               />
             </section>
           </div>
-          <ProjectFiles getProject={getProject} onLoad={loadProject} />
+          <ProjectFiles sessionId={sessionId} getProject={getProject} onLoad={loadProject} />
         </div>
       </div>
     </div>
