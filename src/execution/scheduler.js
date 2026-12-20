@@ -50,6 +50,7 @@ export function createScheduler({ createTransport, validateReply = valid, graceM
     const prior = response?.ticket;
     if (prior && (prior.generation < job.ticket.generation ||
         (prior.generation === job.ticket.generation && prior.requestId < job.ticket.requestId))) return;
+    const started = performance.now();
     if (current(item)) {
       let accepted = false;
       try { accepted = validateReply(job, response); } catch { /* malformed reply */ }
@@ -57,7 +58,7 @@ export function createScheduler({ createTransport, validateReply = valid, graceM
     }
     // Consume before invoking the host. Delivery may submit another action.
     detach();
-    if (current(item)) item.deliver(response.result, job.ticket);
+    if (current(item)) item.deliver(response.result, job.ticket, performance.now() - started);
     pump();
   }
 

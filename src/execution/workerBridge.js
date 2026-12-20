@@ -1,4 +1,5 @@
 import { equalSnapshot } from '../domain/geometryOwnership';
+import { displayTransfers } from '../rendering/displayValidation';
 import { adoptOwnedSource } from './ownedSource';
 import { PROTOCOL_VERSION, seal, validateJob } from './protocol';
 
@@ -70,7 +71,9 @@ export async function serveWorker(scope, initialize) {
       const start = performance.now();
       const result = engine.execute(job);
       const metrics = { workerMs: performance.now() - start, receiveMs: start - begun };
-      scope.postMessage({ type: 'reply', ticket, result, metrics });
+      const transfers = result.payload ? displayTransfers(result.payload) : [];
+      metrics.postedAt = performance.timeOrigin + performance.now();
+      scope.postMessage({ type: 'reply', ticket, result, metrics }, transfers);
     } catch {
       fail('calculation-error', ticket);
     }

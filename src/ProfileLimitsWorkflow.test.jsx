@@ -1,10 +1,14 @@
+/* eslint-disable testing-library/no-node-access, testing-library/no-container -- Tests inspect SVG path and control point coordinates without ARIA roles. */
 import React from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
 import App from './App';
+import { installTestGrowth } from './testFixtures/installTestGrowth';
 import ProfileEditor from './components/ProfileEditor';
 import fixture from './testFixtures/step0/default.json';
 import { denseProfile } from './testFixtures/denseProfile';
 import { documentToState } from './utils/wareDocument';
+
+beforeAll(async () => { await installTestGrowth(); });
 
 jest.mock('./components/Cylinder',()=>function Preview({customProfile}) {
   return <output data-testid="profile">{JSON.stringify(customProfile)}</output>;
@@ -29,15 +33,15 @@ test.each([1001,10000])('%i-point profile: open, edit, Apply, save and reopen ke
   expect(container.querySelectorAll('.handle')).toHaveLength(4);
   expect(screen.getByRole('button',{name:'Apply profile'})).toBeEnabled();
   fireEvent.click(screen.getByRole('button',{name:'Apply profile'}));
+  expect(screen.getByText(/replaces the historical profile/)).toHaveTextContent('complete exterior');
+  fireEvent.click(screen.getByRole('button',{name:'Confirm profile replacement'}));
   const applied=JSON.parse(screen.getByTestId('profile').textContent);
   fireEvent.click(screen.getByRole('button',{name:'Save',exact:true}));
   await screen.findByText('Saved dense-ware.json');
   const saved=documentToState(disk);
   expect(saved.editableProfile.anchors).toHaveLength(count);
-  saved.editableProfile.anchors.forEach((a,i)=>{
-    expect(a.x).toBe(original[i].x);
-    expect(a.y).toBeCloseTo(100-original[i].y,10);
-  });
+  expect(saved.editableProfile.anchors.map(a=>a.x)).toEqual(original.map(p=>p.x));
+  expect(saved.editableProfile.anchors.every((a,i)=>Math.abs(a.y-(100-original[i].y))<5e-11)).toBe(true);
   const handles=saved.editableProfile.anchors.map(a=>({c1:a.c1,c2:a.c2}));
   fireEvent.click(screen.getByRole('button',{name:'Open…'}));
   await screen.findByText('Opened dense.json');

@@ -7,7 +7,21 @@ import { profilesAgree, getDesignProfilePoints } from '../domain/designProfile';
 export { profilesAgree } from '../domain/designProfile';
 
 export const WARE_TYPE = 'ware-project';
-export const WARE_VERSION = 1;
+export const WARE_VERSION = 2;
+const ORIGINAL_VERSION = 1;
+const rimKeys = ['rimMode', 'rimAngle'];
+const hasTermination = dimensions => rimKeys.some(key => key in dimensions);
+
+// Keep v1 intact on ordinary edits. Promote a document only when a design
+// carries an explicit termination choice. Undo never downgrades a v2 file.
+export function versionDocument(doc) {
+  return doc.version === ORIGINAL_VERSION && Object.values(doc.designs).some(d => hasTermination(d.dimensions))
+    ? { ...doc, version: WARE_VERSION } : doc;
+}
+
+function terminationFields(values) {
+  return Object.fromEntries(rimKeys.filter(key => values?.[key] !== undefined).map(key => [key, values[key]]));
+}
 const clone = value => JSON.parse(JSON.stringify(value));
 const fail = message => { throw new Error(`Invalid Ware project: ${message}`); };
 const object = value => value && typeof value === 'object' && !Array.isArray(value);
@@ -15,14 +29,16 @@ const id = () => globalThis.crypto?.randomUUID?.() || `ware-${Date.now().toStrin
 const number = (value, min, max = Infinity) => typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max;
 const keys = (value, allowed) => { if (!object(value) || Object.keys(value).some(k => !allowed.includes(k))) fail('unknown field'); };
 const identifier = value => typeof value === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(value) && !['__proto__', 'constructor', 'prototype'].includes(value);
-export { identifier as isWareIdentifier };
+export { identifier as isWareIdentifier, id as createWareId };
 const pointsValid = points => Array.isArray(points) && points.length >= 2 && points.length <= MAX_PROFILE_SOURCE_POINTS &&
   points.every(p => object(p) && number(p.x, 0) && number(p.y, 0)) &&
   Math.max(...points.map(p => p.x)) > Math.min(...points.map(p => p.x)) &&
   Math.max(...points.map(p => p.y)) > Math.min(...points.map(p => p.y));
 
 export function validateParameters(p) {
-  keys(p, ['height','diameter','thickness','volume','fillLevel','rimRadius','volumeMode']);
+  keys(p, ['height','diameter','thickness','volume','fillLevel','rimRadius','volumeMode', ...rimKeys]);
+  if (('rimMode' in p && !['normal','horizontal','custom'].includes(p.rimMode)) ||
+      ('rimAngle' in p && !number(p.rimAngle, -70, 70))) fail('rim termination');
   if (!object(p) || !number(p.height, .001) || !number(p.diameter, .001) ||
       !number(p.thickness, .001) || !number(p.volume, .001) || !number(p.fillLevel, 1, 100) ||
       !number(p.rimRadius, 0, 10) || p.volumeMode !== 'usable') fail('dimensions');
@@ -75,7 +91,7 @@ export function validateSource(s) {
   }
 }
 export function validateDocument(doc) {
-  if (!object(doc) || doc.type !== WARE_TYPE || doc.version !== WARE_VERSION) fail('unsupported format or version');
+  if (!object(doc) || doc.type !== WARE_TYPE || ![ORIGINAL_VERSION, WARE_VERSION].includes(doc.version)) fail('unsupported format or version');
   keys(doc,['type','version','id','name','units','designs','placements','workspace','migration']);
   keys(doc.units,['length','volume']);
   if (doc.migration !== undefined) { keys(doc.migration,['type','version']); if (doc.migration.type !== 'vessel-project' || !Number.isInteger(doc.migration.version) || doc.migration.version < 1 || doc.migration.version > 6) fail('migration provenance'); }
@@ -87,6 +103,7 @@ export function validateDocument(doc) {
     keys(d.preferences,['mirror','lockRight','preserveProfileProportions']);
     keys(d.material,['opacity','metalness','roughness','flatShading']);
     validateParameters(d.dimensions); validateSource(d.profile);
+    if (doc.version === ORIGINAL_VERSION && hasTermination(d.dimensions)) fail('rim termination requires Ware v2');
     if (d.profile.legacySamples && d.profile.conflict !== !profilesAgree(d.profile.legacySamples, d.profile.editor, d.dimensions.height, d.dimensions.diameter)) fail('inconsistent conflict diagnostic');
     if (!object(d.preferences) || ['mirror','lockRight','preserveProfileProportions'].some(k => typeof d.preferences[k] !== 'boolean')) fail('profile preferences');
     if (!object(d.material) || ['opacity','metalness','roughness'].some(k => !number(d.material[k],0,1)) || typeof d.material.flatShading !== 'boolean') fail('material');
@@ -121,15 +138,18 @@ function stateFromValidatedDocument(document) {
     dimensions:d.dimensions, material:d.material, ...document.workspace,
     profile:{ ...d.preferences, data:getDesignProfilePoints(s),
       editor:s.kind === 'bezier' ? s.editor : null } });
-  return { ...state, sectionKind:s.sectionKind, document };
+  return { ...state, ...terminationFields(d.dimensions), sectionKind:s.sectionKind, document };
 }
 const editorCoordinates = editor => editor && ({ mirror:editor.mirror, lockRight:editor.lockRight, anchors:editor.anchors.map(({id, ...point}) => point) });
 
 export function updateDocument(previous, state) {
-  const doc = previous ? clone(previous) : { type:WARE_TYPE,version:WARE_VERSION,id:id(),name:'Untitled vessel',units:{length:'mm',volume:'mL'},designs:{},placements:[],workspace:{} };
+  const doc = previous ? clone(previous) : { type:WARE_TYPE,version:ORIGINAL_VERSION,id:id(),name:'Untitled vessel',units:{length:'mm',volume:'mL'},designs:{},placements:[],workspace:{} };
   const designId = previous ? doc.placements.find(p => p.id === doc.workspace.activePlacementId).designId : id();
   if (!previous) { doc.placements.push({id:id(),designId,x:0,y:0}); doc.workspace.activePlacementId=doc.placements[0].id; }
   const persisted = serializeProject(state);
+  // The legacy Vessel v6 codec has no termination field. Keep this extension
+  // at the Ware boundary without redefining any of the historical formats.
+  Object.assign(persisted.dimensions, terminationFields(doc.designs[designId]?.dimensions), terminationFields(state));
   let source = sourceFromState(state, false, doc.designs[designId]?.profile);
   if (previous) {
     const before = documentToState(previous);
@@ -139,7 +159,7 @@ export function updateDocument(previous, state) {
   doc.designs[designId] = { ...doc.designs[designId], id:designId, profile:source, dimensions:persisted.dimensions,
     material:persisted.material, preferences:{mirror:state.mirror,lockRight:state.lockRight,preserveProfileProportions:state.preserveProfileProportions} };
   doc.workspace.view=persisted.view; doc.workspace.theme=persisted.theme;
-  return validateDocument(doc);
+  return validateDocument(versionDocument(doc));
 }
 export function readProject(json) {
   if (json?.type === WARE_TYPE) { validateDocument(json); return { ...stateFromValidatedDocument(clone(json)), requiresSaveAs:false }; }

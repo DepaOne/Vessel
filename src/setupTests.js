@@ -3,3 +3,9 @@
 // expect(element).toHaveTextContent(/react/i)
 // learn more: https://github.com/testing-library/jest-dom
 import '@testing-library/jest-dom';
+
+// jsdom has no dedicated worker. Exercise the same engine and protocol
+// synchronously. The real worker is covered by the Chrome runs.
+jest.mock('./execution/workerTransport', () => ({
+  createWorkerTransport: () => require('./execution/syncTransport').createSyncTransport()
+}));

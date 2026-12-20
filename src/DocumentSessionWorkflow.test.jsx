@@ -1,13 +1,19 @@
 import React from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import App from './App';
+import { installTestGrowth } from './testFixtures/installTestGrowth';
 import * as history from './domain/designHistory';
 import legacy from './testFixtures/step0/editable.json';
 import { underside, sampleDesign } from './testFixtures/ordered/integrationProfiles';
 import defaultProject from './testFixtures/step0/default.json';
 import { readProject, updateDocument } from './utils/wareDocument';
 
-jest.mock('./components/Cylinder', () => function Preview(props) {
+beforeAll(async () => { await installTestGrowth(); });
+
+jest.mock('./components/Cylinder', () => function Preview({ display, ...props }) {
+  props.section = display?.payload && {
+    mode: display.spec.mode, profile: Array.from(display.payload.profile), measurements: display.payload.measurements
+  };
   return <output data-testid="preview">{JSON.stringify(props)}</output>;
 });
 
@@ -16,7 +22,7 @@ const button = name => screen.getByRole('button', { name });
 const click = name => fireEvent.click(button(name));
 const change = (input, value) => fireEvent.change(input, { target: { value: String(value) } });
 const height = () => screen.getByLabelText('Overall height (mm)', { selector: 'input[type=number]' });
-const volume = () => screen.getByLabelText('Usable volume (mL)', { selector: 'input[type=number]' });
+const volume = () => screen.getByLabelText('Volume (mL)', { selector: 'input[type=number]' });
 const activeId = doc => doc.placements.find(p => p.id === doc.workspace.activePlacementId).designId;
 const active = doc => doc.designs[activeId(doc)];
 
@@ -89,14 +95,17 @@ test('audit replay clears rejected input and errors when the replacement retains
   fireEvent.mouseUp(window);
   click('Apply profile');
   expect(preview().customProfile).toEqual(underside(-6, true));
-  change(volume(), 222);
+  expect(screen.getByText(/Geometric brim/)).toBeInTheDocument();
+  // Projection now works. Ask for an incompatible height with both locks held.
+  fireEvent.click(screen.getByLabelText('Lock Volume'));
+  change(height(), 120);
   fireEvent.blur(volume());
-  expect(screen.getByRole('alert')).toHaveTextContent('Capacity unavailable');
-  expect(screen.getByRole('slider', { name: 'Usable volume (mL)' })).toHaveValue('100');
+  expect(screen.getByRole('alert')).toBeInTheDocument();
+  expect(height()).toHaveValue(66);
   await open(fileHandle('legacy-wall.json', vessel(-6, a, false)));
   expect(screen.getByText(/Calculated capacity: 138.5 mL/)).toBeInTheDocument();
   expect(volume()).toHaveValue(100);
-  expect(screen.getByRole('slider', { name: 'Usable volume (mL)' })).toHaveValue('100');
+  expect(screen.getByRole('slider', { name: 'Volume (mL)' })).toHaveValue('100');
   expect(screen.queryByRole('alert')).toBeNull();
   expect(button('Undo')).toBeDisabled();
 });

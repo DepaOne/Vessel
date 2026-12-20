@@ -6,9 +6,11 @@ import { LENGTH_POLICY, validDimensions, positive } from '../domain/sizingVerifi
 import { verifiedResult } from './verifyReply';
 import { ownSource } from './ownedSource';
 
-export const PROTOCOL_VERSION = 1;
+import { validDisplaySpec, validateDisplay } from '../rendering/displayValidation';
+
+export const PROTOCOL_VERSION = 2;
 export const POLICY = immutableGeometrySnapshot({
-  engine: 'ware-unified', construction: 1, sampling: 1, provenance: 1,
+  engine: 'manifold-3d@4.0.0', construction: 2, display: 1, sampling: 1, provenance: 1,
   validation: 1, classifier: 1, integrator: 1, derivation: 1,
   measurement: MEASUREMENT_VERSION, solver: 1, units: { length: 'mm', volume: 'mL' },
   precision: 'binary64', lengthTolerance: LENGTH_POLICY, volumeTolerance: RELATIVE_PRECISION
@@ -64,20 +66,26 @@ export function createJob(input, fields = {}) {
   const m = fields.startMeasurements;
   const reference = m && Object.freeze({ height: m.material.height, diameter: m.material.diameter,
     branch: m.spill.branch, workingMl: m.capacity.workingMl });
-  return Object.freeze({ ticket, design, heavy, reference });
+  return Object.freeze({ ticket, design, heavy, reference, displayMeasurements: fields.displayMeasurements });
 }
 
 function validIntent(t) {
   const { operation, intent } = t;
+  if (operation === 'display') return t.phase === 'preview' && t.context !== 'candidate' &&
+    sequence(intent?.presentationRevision) && intent.presentationRevision > 0 &&
+    sequence(intent.physicalRequestId) && intent.physicalRequestId > 0 && intent.physicalRequestId < t.requestId &&
+    validDisplaySpec(intent.spec);
   if (operation === 'measure' || operation === 'draft') return intent === null;
   if (operation === 'apply') return t.lockedWorkingMl === null ? intent === null :
     positive(intent?.proposedSize?.height) && positive(intent.proposedSize.diameter);
   if (!record(intent)) return false;
   if (operation === 'solve') return t.lockedWorkingMl === null &&
     Object.entries(intent).every(([k, v]) => k === 'preserveProfileProportions' ?
-      typeof v === 'boolean' : Number.isFinite(v));
-  return operation === 'edit' && intent.type === 'set-parameter' && intent.designId === t.designId &&
-    typeof intent.parameter === 'string' && (typeof intent.value === 'boolean' || Number.isFinite(intent.value));
+      typeof v === 'boolean' : k === 'rimMode' ? ['normal', 'horizontal', 'custom'].includes(v) : Number.isFinite(v));
+  return ['edit', 'generated-edit'].includes(operation) && intent.type === 'set-parameter' && intent.designId === t.designId &&
+    typeof intent.parameter === 'string' && (intent.parameter === 'rimMode' ?
+      ['normal', 'horizontal', 'custom'].includes(intent.value) :
+      typeof intent.value === 'boolean' || Number.isFinite(intent.value));
 }
 
 // Wire validation is cheap. Exact point, editor and construction validation
@@ -112,8 +120,21 @@ export function seal(value) {
 
 export function validateReply(job, reply) {
   try {
-    if (!validateJob(job) || !equalSnapshot(reply?.ticket, job.ticket) ||
-        !verifiedResult(job, reply.result)) return false;
+    if (!validateJob(job) || !equalSnapshot(reply?.ticket, job.ticket)) return false;
+    if (job.ticket.operation === 'display') {
+      const { ok, reason, payload, stats } = reply.result;
+      if (ok === false) return typeof reason === 'string' && !!reason && !payload;
+      // Typed arrays have a single owner and cannot be frozen. Seal metadata
+      // only, after checking the buffers against the host's physical evidence.
+      if (ok !== true || !Number.isFinite(stats.displayMs) || stats.displayMs < 0 ||
+          !validateDisplay(payload, job.ticket.intent.spec, job.displayMeasurements)) return false;
+      for (const field of Object.values(payload)) if (!ArrayBuffer.isView(field)) seal(field);
+      Object.freeze(payload);
+      seal(stats);
+      Object.freeze(reply.result);
+      return true;
+    }
+    if (!verifiedResult(job, reply.result)) return false;
     seal(reply.result);
     return true;
   } catch {

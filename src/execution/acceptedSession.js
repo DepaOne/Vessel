@@ -1,10 +1,11 @@
 import {
   createDesignHistory, pushDesignEdit, undoDesignHistory, redoDesignHistory
 } from '../domain/designHistory';
+import { versionDocument } from '../utils/wareDocument';
 import { equalSnapshot, immutableGeometrySnapshot } from '../domain/geometryOwnership';
 import { ownDesign, seal } from './protocol';
 
-const physicalInputs = ['height', 'diameter', 'thickness', 'rimRadius'];
+const physicalInputs = ['height', 'diameter', 'thickness', 'rimRadius', 'rimMode', 'rimAngle'];
 
 // Owned entirely by the host. A session is replaced even for an identical
 // reopen. Locks live alongside history entries, never inside a saved design.
@@ -31,8 +32,8 @@ export function createAcceptedSession({ design, document, lockedWorkingMl = null
     current = next;
     lock = anchor;
     publicationRevision++;
-    if (project) project = Object.freeze({ ...project,
-      designs: Object.freeze({ ...project.designs, [next.id]: next }) });
+    if (project) project = Object.freeze(versionDocument({ ...project,
+      designs: Object.freeze({ ...project.designs, [next.id]: next }) }));
   }
 
   function commit(next, anchor, label) {
@@ -70,7 +71,7 @@ export function createAcceptedSession({ design, document, lockedWorkingMl = null
   }
 
   return {
-    identity, commit, restore, capture,
+    identity, commit, restore, capture, document: () => project,
     current: () => current, lock: () => lock,
     snapshot() {
       const entries = history.byDesign[current.id];

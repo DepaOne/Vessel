@@ -1,25 +1,38 @@
 import React from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import App from './App';
+import { installTestGrowth } from './testFixtures/installTestGrowth';
 import defaultProject from './testFixtures/step0/default.json';
 import editableProject from './testFixtures/step0/editable.json';
 import legacyProject from './testFixtures/step0/legacy.json';
 import { deserializeProject, serializeProject } from './utils/saveLoad';
 import { documentToState } from './utils/wareDocument';
-const coordinates = editor => editor && ({ mirror:editor.mirror, lockRight:editor.lockRight, anchors:editor.anchors.map(({id, ...a}) => a) });
 import { sampleEditorProfile } from './utils/editableProfile';
 import { getInternalCapacityMl } from './utils/vesselCapacity';
 import { getCustomProfileCapacityMl } from './utils/customProfileCapacity';
 import { getFillLineForProfile, getRevolvedProfileVolumeMl } from './utils/revolvedProfileVolume';
 
+beforeAll(async () => { await installTestGrowth(); });
+
+const coordinates = editor => editor && ({ mirror:editor.mirror, lockRight:editor.lockRight, anchors:editor.anchors.map(({id, ...a}) => a) });
+
 // Capture the real App -> renderer boundary; WebGL/orbit is deliberately not simulated.
 // ContainerSVG and the profile editor remain real components.
-jest.mock('./components/Cylinder', () => function Preview(props) {
+jest.mock('./components/Cylinder', () => function Preview({ display, ...props }) {
+  props.section = display?.payload && {
+    mode: display.spec.mode, profile: Array.from(display.payload.profile), measurements: display.payload.measurements
+  };
   return <output data-testid="preview-input">{JSON.stringify(props)}</output>;
 });
 const preview = () => JSON.parse(screen.getByTestId('preview-input').textContent);
-const input = label => screen.getByText(label).parentElement.querySelector('input[type="number"]');
+const input = label => screen.getByRole('spinbutton', { name: label });
 const change = (label, value) => fireEvent.change(input(label), { target: { value: String(value) } });
+// SVG section paths and editing handles are graphical primitives without roles.
+// eslint-disable-next-line testing-library/no-node-access
+const paths = () => Array.from(document.querySelectorAll('#container g path'), p => p.getAttribute('d'));
+// eslint-disable-next-line testing-library/no-node-access
+const handles = () => document.querySelectorAll('.handle');
+
 const capacity = p => p.customProfile
   ? getCustomProfileCapacityMl(p.customProfile, p.height, p.diameter, p.thickness, p.rimRadius)
   : getInternalCapacityMl(p.height, p.diameter, p.thickness, p.rimRadius);
@@ -54,44 +67,41 @@ test.each([
   ['legacy locked', legacyProject, true],
   ['legacy unlocked', legacyProject, false]
 ])('%s: height and thickness edits reach section, preview and reopened file', async (name, project, locked) => {
-  const { container } = render(<App />);
+  render(<App />);
   await open(project);
   const initial = preview();
   expect(initial.customProfile).toEqual(project.profile.data);
   expect(initial.height).toBe(project.dimensions.height);
-  expect(input('Usable volume (mL)').valueAsNumber).toBe(
-    project.dimensions.volume * (project.version === 1 ? .8 : 1));
+  expect(input('Volume (mL)').valueAsNumber).toBe(
+    initial.customProfile ? project.dimensions.volume * (project.version === 1 ? .8 : 1) :
+      Number((capacity(initial) * project.dimensions.fillLevel / 100).toFixed(5)));
   if (initial.customProfile && !locked) fireEvent.click(screen.getByLabelText('Preserve profile proportions'));
   fireEvent.click(screen.getByRole('radio', { name: '2D' }));
-  const originalSection = container.querySelector('#container g path').getAttribute('d');
+  const originalSection = paths()[0];
   fireEvent.click(screen.getByRole('radio', { name: '3D' }));
-  const targetBefore = input('Usable volume (mL)').valueAsNumber;
+  const targetBefore = input('Volume (mL)').valueAsNumber;
   change('Overall height (mm)', 120);
   const taller = preview();
   expect(taller.height).toBe(120);
-  if (!initial.customProfile) {
-    expect(input('Usable volume (mL)').valueAsNumber).toBe(targetBefore);
-    expect(taller.diameter).toBeLessThan(initial.diameter);
-  } else if (!locked) {
-    expect(taller.diameter).toBe(initial.diameter);
-  } else {
-    const maxX = Math.max(...initial.customProfile.map(p => p.x));
-    expect(taller.diameter).toBeCloseTo(120 * maxX * 2 / 100, 2);
-  }
-  const target = input('Usable volume (mL)').valueAsNumber;
+  const maxX = initial.customProfile && Math.max(...initial.customProfile.map(p => p.x));
+  const expectedDiameter = maxX && locked ? Number((120 * maxX * 2 / 100).toFixed(2)) : initial.diameter;
+  expect(taller.diameter).toBe(expectedDiameter);
+  expect(input('Volume (mL)').valueAsNumber).toBeGreaterThan(targetBefore);
+  if (!initial.customProfile) fireEvent.click(screen.getByLabelText('Lock Volume'));
+  const target = input('Volume (mL)').valueAsNumber;
   expect(Math.abs(capacity(taller) * project.dimensions.fillLevel / 100 - target)).toBeLessThan(.2);
   change('Thickness (mm)', 3);
   const thicker = preview();
   expect(thicker.thickness).toBe(3);
-  expect(input('Usable volume (mL)').valueAsNumber).toBe(target);
+  expect(input('Volume (mL)').valueAsNumber).toBe(target);
   expect(thicker.height).toBeGreaterThan(taller.height);
-  // Each solved dimension rounds to 0.01 mm; allow propagated ratio/volume error.
+  // The historical custom solver rounds to 0.01 mm. Bound its propagated error.
   expect(Math.abs(thicker.diameter / thicker.height - taller.diameter / taller.height)).toBeLessThan(.0002);
   expect(Math.abs(capacity(thicker) * project.dimensions.fillLevel / 100 - target)).toBeLessThan(.2);
   expect(thicker.fillLine.y).toBeGreaterThan(3);
   expect(thicker.fillLine.y).toBeLessThan(thicker.height);
   fireEvent.click(screen.getByRole('radio', { name: '2D' }));
-  const section = Array.from(container.querySelectorAll('#container g path'), p => p.getAttribute('d'));
+  const section = paths();
   expect(section).toHaveLength(2);
   expect(section[0]).not.toBe(originalSection);
   expect(section.join('')).not.toMatch(/NaN|Infinity/);
@@ -100,17 +110,17 @@ test.each([
   expect(coordinates(documentToState(saved).editableProfile)).toEqual(project.profile.editor || null);
   change('Overall height (mm)', 90);
   await open(saved);
-  expect(Array.from(container.querySelectorAll('#container g path'), p => p.getAttribute('d'))).toEqual(section);
+  expect(paths()).toEqual(section);
   fireEvent.click(screen.getByRole('radio', { name: '3D' }));
   expect(preview()).toEqual(thicker);
 });
 
 test('loaded Bezier handles survive cancel, apply, save and reopening the editor', async () => {
-  const { container } = render(<App />);
+  render(<App />);
   await open(editableProject);
   const original = preview();
   fireEvent.click(screen.getByRole('button', { name: 'Edit profile' }));
-  expect(container.querySelectorAll('.handle')).toHaveLength(2);
+  expect(handles()).toHaveLength(2);
   fireEvent.click(screen.getByRole('button', { name: 'Clear' }));
   fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
   expect(preview()).toEqual(original);
@@ -123,7 +133,7 @@ test('loaded Bezier handles survive cancel, apply, save and reopening the editor
   await open(saved);
   expect(preview()).toEqual(applied);
   fireEvent.click(screen.getByRole('button', { name: 'Edit profile' }));
-  await waitFor(() => expect(container.querySelectorAll('.handle')).toHaveLength(2));
+  await waitFor(() => expect(handles()).toHaveLength(2));
 });
 
 test.each([defaultProject, editableProject, legacyProject])('$name: JSON round-trip preserves dimensions, samples and handles', project => {

@@ -4,7 +4,7 @@ import { configureVesselCamera, setVesselCameraView } from '../utils/cameraView'
 
 // One scene/camera/control/observer/animation lifetime per mounted viewport.
 // Presentations own their meshes/materials/composers, not the camera or controls.
-export function createVesselScene(mount, onFrame) {
+export function createVesselScene(mount, onFrame, onDrawError) {
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(50, Math.max(1, mount.clientWidth) / Math.max(1, mount.clientHeight), .1, 1000);
   const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
@@ -71,8 +71,16 @@ export function createVesselScene(mount, onFrame) {
     raf = requestAnimationFrame(animate);
     controls.update();
     onFrame(camera, presentation);
-    if (presentation?.composer) presentation.composer.render();
-    else renderer.render(scene, camera);
+    try {
+      if (presentation?.composer) presentation.composer.render();
+      else renderer.render(scene, camera);
+    } catch (error) {
+      if (!onDrawError) throw error;
+      scene.overrideMaterial = null;
+      renderer.setRenderTarget?.(null);
+      runtime.setPresentation(null);
+      onDrawError(error);
+    }
   };
   animate();
   return runtime;

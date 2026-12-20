@@ -2,6 +2,7 @@ import { equalSnapshot as same } from '../domain/geometryOwnership';
 import { constraintsFor } from '../domain/dimensionSolve';
 import { planPhysicalEdit } from '../domain/physicalParameterEditing';
 import { measureErrors, positive, validDimensions, verifySizing } from '../domain/sizingVerification';
+import { checkGenerated } from './generatedEditing';
 import { workingMlAtFill } from '../domain/physicalMeasurements';
 
 const finite = Number.isFinite;
@@ -32,10 +33,11 @@ function consistentMeasurements(t, m, d) {
       !same(m.units, t.policy.units) || !same(m.options, t.geometryOptions) ||
       !extent(m.exterior, m.material.standingY) || !extent(m.material, m.material.standingY)) return false;
   const { height, diameter, thickness, rimRadius, fillLevel } = d;
-  if (!same(m.construction, { height, diameter, thickness, rimRadius })) return false;
+  if (!same(m.construction, { height, diameter, thickness, rimRadius,
+    ...('rimMode' in d && { rimMode: d.rimMode }), ...('rimAngle' in d && { rimAngle: d.rimAngle }) })) return false;
   const { spill, opening, material, exterior, capacity: c, diagnostics } = m;
   if (t.interpretation === 'complete-exterior') {
-    if (!exterior.available || !m.source || diagnostics.exterior !== 'valid' ||
+    if (m.generated !== null || !exterior.available || !m.source || diagnostics.exterior !== 'valid' ||
         material.available !== (diagnostics.material === 'supported') ||
         m.source.kind !== t.sourceKind || !(m.source.radius > 0 && m.source.height > 0) ||
         m.source.scaleX !== diameter / (2 * m.source.radius) ||
@@ -45,7 +47,13 @@ function consistentMeasurements(t, m, d) {
           p.y < exterior.bounds.minY || p.y > exterior.bounds.maxY ||
           p.z !== (material.available ? p.y - material.standingY : null)) return false;
     }
-  } else if (material.available && (t.interpretation !== 'default' || m.generated?.verified !== true)) return false;
+  } else {
+    const g = m.generated;
+    if (!g || g.verified !== material.available ||
+        (material.available && (t.interpretation !== 'default' || !same(g.bounds, material.bounds))) ||
+        (g.historicalBrimMl !== null && !finite(g.historicalBrimMl)) ||
+        g.historicalWorkingMl !== workingMlAtFill(g.historicalBrimMl, fillLevel)) return false;
+  }
   if (spill.available !== opening.available || c.fillLevel !== fillLevel ||
       c.workingAvailable !== c.available || c.workingMl !== workingMlAtFill(c.brimMl, fillLevel)) return false;
   if (spill.available && (!material.available || diagnostics.cavity !== 'resolved' ||
@@ -75,6 +83,7 @@ function verifiedPatch({ ticket: t, design, reference }, result) {
   if (!validDimensions(d) || !consistentMeasurements(t, m, d) ||
       result.brimMl !== m.capacity.brimMl || result.achievedWorkingMl !== m.capacity.workingMl ||
       result.requestedWorkingMl !== d.volume) return false;
+  if (t.operation === 'generated-edit') return checkGenerated({ ticket: t, design }, result);
   const { base, request } = expectedPlan(t, design);
   if (!base || !same(patch.preferences, base.preferences) ||
       Object.keys(patch).some(key => !['dimensions', 'preferences'].includes(key))) return false;
@@ -93,9 +102,10 @@ function verifiedPatch({ ticket: t, design, reference }, result) {
       !same(t.intent.proposedSize, { height: d.height, diameter: d.diameter })) return false;
 
   const fixed = { ...base, dimensions: { ...base.dimensions } };
-  for (const key of ['thickness', 'rimRadius', 'fillLevel']) {
+  for (const key of ['thickness', 'rimRadius', 'fillLevel', 'rimMode', 'rimAngle']) {
     if (request && key in request) fixed.dimensions[key] = request[key];
   }
+  if (d.rimMode !== fixed.dimensions.rimMode || d.rimAngle !== fixed.dimensions.rimAngle) return false;
   const solving = request && (request.preserveProfileProportions === true ||
     ['height', 'diameter', 'workingMl', 'brimMl'].some(key => key in request));
   if (solving && (!positive(result.base?.material?.height) || !positive(result.base.material.diameter) ||

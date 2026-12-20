@@ -4,6 +4,7 @@ import { createScheduler } from './scheduler';
 import { createSyncTransport } from './syncTransport';
 import { createJob, ownDesign, patchedDesign, validateJob } from './protocol';
 import { createAcceptedSession } from './acceptedSession';
+import { createPresentation } from './presentation';
 import { createDraft } from './draftTransaction';
 
 let lifetimes = 0;
@@ -14,7 +15,7 @@ const navigationKeys = new Set(['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight
 // command stores the intention until the preceding final has settled.
 export function createEditHost({ design, document, lockedWorkingMl = null, requiresSaveAs, original,
   createTransport = createSyncTransport, onChange = () => {}, previewMs = 16, draftMs = 120,
-  geometryOptions = {}, maxEvaluations, graceMs, timeoutMs }) {
+  geometryOptions = {}, maxEvaluations, graceMs, timeoutMs, presentation, adaptive = true, restoreMs = 100 }) {
   const lifetime = ++lifetimes;
   const scheduler = createScheduler({ createTransport, graceMs, timeoutMs });
   let sessionNumber = 1, requestId = 0, transactionId = 0, inputSequence = 0, draftRevision = 0;
@@ -26,13 +27,16 @@ export function createEditHost({ design, document, lockedWorkingMl = null, requi
   let openReader = null, importReader = null;
   const confirmed = () => pending?.phase === 'final';
   const getSnapshot = () => Object.freeze(disposed ? { disposed: true, pending: false } : {
-    ...session.snapshot(), measurements, error, preview: draft ? draft.preview() : preview,
+    ...session.snapshot(), ...view.state(), measurements, confirming: confirmed(), error, preview: draft ? draft.preview() : preview,
     draft: draft?.model() ?? null, pending: !!(pending || following || timer !== null || gesture?.changed),
     disposed
   });
   const publish = () => { if (!disposed) onChange(getSnapshot()); };
 
+  const view = createPresentation({ scheduler, presentation, adaptive, restoreMs, publish, nextId: () => ++requestId });
+
   function invalidate(all = false) {
+    view.invalidate();
     clearTimeout(timer);
     timer = null;
     preview = null;
@@ -56,7 +60,21 @@ export function createEditHost({ design, document, lockedWorkingMl = null, requi
     publish();
   }
 
+  // A first measurement (including after Open or Undo) is replaceable work.
+  // If it was interrupted before a view existed, restore by measuring again.
+  function restoreCurrent() {
+    if (presentation && !measurements && !confirmed() && !following && !gesture && !draft) {
+      return measure();
+    }
+    view.restore();
+    publish();
+    return true;
+  }
+
   function dispatch(operation, subject, intent, phase, context = 'current') {
+    view.invalidate();
+    const priorError = error;
+    if (operation === 'edit' && subject.profile.sectionKind !== 'complete-exterior') operation = 'generated-edit';
     const base = session.current();
     const version = session.identity();
     const editing = context === 'draft';
@@ -79,7 +97,7 @@ export function createEditHost({ design, document, lockedWorkingMl = null, requi
     const delivered = (result, authority) => {
       if (!current()) return;
       pending = null;
-      error = result.ok ? null : result.reason;
+      error = result.ok ? (operation === 'measure' ? priorError : null) : result.reason;
       if (operation === 'draft' || (editing && !result.ok)) {
         draft.present(result, authority);
       } else if (operation === 'measure') {
@@ -95,6 +113,14 @@ export function createEditHost({ design, document, lockedWorkingMl = null, requi
         if (editing) draft = null;
       }
       if (!result.ok && context === 'candidate') scheduler.release('candidate');
+      if (result.ok) {
+        const provisional = operation === 'draft' || (phase === 'preview' && operation !== 'measure');
+        view.show(provisional ? patchedDesign(subject, result.patch) : session.current(),
+          result.measurements, authority, provisional ? null : session.identity(), provisional);
+      } else if (editing) view.rejectDraft(draft.preview()?.retained);
+      else if (operation === 'measure') view.reset();
+      else if (!measurements && presentation && !following && !gesture) return restoreCurrent();
+      else view.restore();
       settle();
     };
     if (!validateJob(job)) {
@@ -155,6 +181,7 @@ export function createEditHost({ design, document, lockedWorkingMl = null, requi
       g.value = value;
       // Keep the original cadence deadline and revoke the previous answer now.
       if (!confirmed()) {
+        view.invalidate();
         pending = null;
         scheduler.invalidatePreview();
         preview = error = null;
@@ -168,7 +195,7 @@ export function createEditHost({ design, document, lockedWorkingMl = null, requi
       if (value !== undefined) { g.value = value; g.changed = true; inputSequence++; }
       gesture = null;
       invalidate();
-      if (!g.changed) { publish(); return true; }
+      if (!g.changed) return restoreCurrent();
       return confirm(() => executeEdit(parameter, g.value, g.start));
     }
     g.controls = Object.freeze({ input, end,
@@ -194,7 +221,8 @@ export function createEditHost({ design, document, lockedWorkingMl = null, requi
     return confirm(() => {
       invalidate();
       importReader = null;
-      if (!session.restore(undo)) { publish(); return false; }
+      if (!session.restore(undo)) { restoreCurrent(); return false; }
+      view.reset();
       measurements = error = null;
       transactionId++;
       return measure();
@@ -211,7 +239,7 @@ export function createEditHost({ design, document, lockedWorkingMl = null, requi
       active: () => draft === controller,
       changed() {
         if (confirmed()) invalidate(true);
-        else { scheduler.invalidatePreview(); pending = null; }
+        else { view.invalidate(); scheduler.invalidatePreview(); pending = null; }
         error = null;
         inputSequence++;
         draftRevision++;
@@ -221,6 +249,13 @@ export function createEditHost({ design, document, lockedWorkingMl = null, requi
           dispatch('draft', draft.model(), null, 'preview', 'draft');
         }, draftMs);
         publish();
+      },
+      flush() {
+        if (draft !== controller || confirmed()) return false;
+        if (timer === null && (pending || draft.preview())) return true;
+        clearTimeout(timer);
+        timer = null;
+        return dispatch('draft', draft.model(), null, 'preview', 'draft');
       },
       requestApply(accepted) {
         if (confirmed()) return false;
@@ -237,8 +272,7 @@ export function createEditHost({ design, document, lockedWorkingMl = null, requi
         invalidate(true);
         scheduler.release('draft');
         draft = error = null;
-        publish();
-        return true;
+        return restoreCurrent();
       }
     });
     draft = controller;
@@ -258,6 +292,7 @@ export function createEditHost({ design, document, lockedWorkingMl = null, requi
         let parsed;
         try { parsed = readProject(json); } catch { return false; }
         invalidate(true);
+        view.reset();
         scheduler.release();
         gesture = draft = importReader = measurements = error = null;
         session = createAcceptedSession({ document: parsed.document, requiresSaveAs: parsed.requiresSaveAs,
@@ -275,18 +310,26 @@ export function createEditHost({ design, document, lockedWorkingMl = null, requi
     const start = session.current();
     return {
       cancel() { if (importReader === token) importReader = null; },
-      complete(profile) {
+      complete(profile, size = {}) {
         if (importReader !== token || session.current() !== start || !profile) return false;
         importReader = null;
         invalidate();
         transactionId++;
-        return dispatch('apply', ownDesign({ ...start, profile }), null, 'final', 'candidate');
+        const dimensions = { ...start.dimensions };
+        if (size.height !== undefined) dimensions.height = size.height;
+        if (size.diameter !== undefined) dimensions.diameter = size.diameter;
+        if (!profile.sectionKind) {
+          delete dimensions.rimMode;
+          delete dimensions.rimAngle;
+        }
+        return dispatch('apply', ownDesign({ ...start, dimensions, profile }), null, 'final', 'candidate');
       }
     };
   }
 
   return {
-    getSnapshot, history: () => session?.history(), stats: scheduler.stats,
+    getSnapshot, setPresentation: settings => !disposed && view.set(settings),
+    document: () => session?.document(), history: () => session?.history(), stats: scheduler.stats,
     edit, beginGesture, measure, beginDraft, beginOpen, beginImport,
     undo: () => restore(true), redo: () => restore(false),
     async saveSnapshot(destination) {
@@ -300,6 +343,7 @@ export function createEditHost({ design, document, lockedWorkingMl = null, requi
       disposed = true;
       invalidate(true);
       session = gesture = draft = openReader = importReader = measurements = null;
+      view.reset();
       scheduler.dispose();
     }
   };

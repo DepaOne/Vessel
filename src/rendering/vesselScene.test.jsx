@@ -13,6 +13,8 @@ import { deriveDesignGeometry } from '../domain/deriveDesignGeometry';
 import { immutableGeometrySnapshot } from '../domain/geometryOwnership';
 import * as defaultProfile from '../utils/defaultCupProfile';
 import * as customProfile from '../utils/customProfileCapacity';
+import { prepareDisplay } from './displayPreparation';
+import { measurementDesign } from '../testFixtures/ordered/integrationProfiles';
 
 jest.mock('three', () => ({ ...jest.requireActual('three'), WebGLRenderer: jest.fn() }));
 jest.mock('three/examples/jsm/controls/OrbitControls', () => ({ OrbitControls: jest.fn() }));
@@ -50,6 +52,74 @@ const mountElement = () => {
 const presentation = () => ({ group: new THREE.Group(), dispose: jest.fn(), composer: { setSize: jest.fn(), render: jest.fn() } });
 const design = { profile: { kind: 'sampled', sectionKind: 'complete-exterior', points: [{ x: 0, y: 0 }, { x: 32, y: 0 }, { x: 32, y: 60 }] }, dimensions: { height: 60, diameter: 64, thickness: 3, rimRadius: 0 } };
 const unified = () => immutableGeometrySnapshot(deriveDesignGeometry(design));
+
+function packet(source, mode) {
+  const result = deriveDesignGeometry(source);
+  const payload = prepareDisplay(result, { mode, roughness: 0.05, quality: 'full' });
+  return { freshness: 'current', measurements: result.physicalMeasurements, payload };
+}
+
+test('prepared display binds transferred arrays, preserves technical passes, and clears stale labels and resources', () => {
+  const initial = packet(measurementDesign('lowerReturn'), 'technical');
+  const view = render(<Cylinder display={initial} showDimensions />);
+  const controls = latest(OrbitControls), composer = latest(EffectComposer);
+  const scene = RenderPass.mock.calls[0][0];
+  const group = () => scene.children.find(object => object.isGroup);
+  const [mesh, line] = group().children;
+  expect(mesh.geometry.attributes.position.array).toBe(initial.payload.position);
+  expect(mesh.geometry.attributes.normal.array).toBe(initial.payload.normal);
+  expect(mesh.geometry.attributes.uv.array).toBe(initial.payload.uv);
+  expect(mesh.geometry.index.array).toBe(initial.payload.index);
+  expect(line.geometry.attributes.position.array).toBe(initial.payload.edges);
+  expect(screen.getByRole('img', { name: /Overall height 66.0.*diameter 86.0/ })).toBeInTheDocument();
+  const spacing = mesh.material.uniforms.uSpacing.value;
+  const surface = jest.spyOn(mesh.geometry, 'dispose'), edges = jest.spyOn(line.geometry, 'dispose');
+  controls.object.position.set(40, 20, 550);
+  const position = controls.object.position.clone();
+  for (const freshness of ['pending', 'retained']) {
+    view.rerender(<Cylinder display={{ ...initial, freshness, measurements: null }} showDimensions />);
+    expect(screen.queryByRole('img')).toBeNull();
+    expect(surface).not.toHaveBeenCalled();
+    expect(edges).not.toHaveBeenCalled();
+  }
+  const changed = packet(measurementDesign('lowerReturn', { height: 100 }), 'technical');
+  view.rerender(<Cylinder display={changed} showDimensions />);
+  expect(surface).toHaveBeenCalledTimes(1);
+  expect(edges).toHaveBeenCalledTimes(1);
+  expect(group().children[0]).toBe(mesh);
+  expect(mesh.geometry.attributes.position.array).toBe(changed.payload.position);
+  expect(mesh.material.uniforms.uSpacing.value).not.toBe(spacing);
+  expect(EffectComposer).toHaveBeenCalledTimes(1);
+  expect(controls.object.position.equals(position)).toBe(true);
+  expect(composer.dispose).not.toHaveBeenCalled();
+  view.rerender(<Cylinder display={packet(measurementDesign('flare'), 'wireframe')} />);
+  expect(composer.dispose).toHaveBeenCalledTimes(1);
+  expect(group().children[0].isLineSegments).toBe(true);
+  view.rerender(<Cylinder display={null} showDimensions height={60} diameter={60} />);
+  expect(group()).toBeUndefined();
+  expect(screen.queryByRole('img')).toBeNull();
+  expect(OrbitControls).toHaveBeenCalledTimes(1);
+  view.unmount();
+});
+
+test('a failed draw clears the presentation and leaves the same scene available for recovery', () => {
+  const initial = packet(measurementDesign('flare'), 'surface');
+  const view = render(<StrictMode><Cylinder display={initial} showDimensions /></StrictMode>);
+  const renderer = latest(THREE.WebGLRenderer);
+  renderer.render.mockImplementationOnce(() => { throw Error('render failure'); });
+  act(tick);
+  expect(screen.getByRole('alert')).toHaveTextContent('Unable to draw');
+  expect(screen.queryByRole('img')).toBeNull();
+  const recovered = packet(measurementDesign('lowerReturn'), 'surface');
+  view.rerender(<StrictMode><Cylinder display={recovered} showDimensions /></StrictMode>);
+  act(tick);
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(screen.getByRole('img', { name: /Overall height 66.0/ })).toBeInTheDocument();
+  expect(THREE.WebGLRenderer).toHaveBeenCalledTimes(2);
+  view.unmount();
+  expect(callbacks.size).toBe(0);
+  observers.forEach(observer => expect(observer.disconnect).toHaveBeenCalledTimes(1));
+});
 
 test('scene, controls, orbit and dolly survive replacements; zoom/resize obey existing framing and cleanup is bounded', () => {
   const mount = mountElement(), runtime = createVesselScene(mount, jest.fn());

@@ -1,6 +1,6 @@
 import React, { forwardRef, useEffect, useImperativeHandle, useRef } from 'react';
 
-const DimensionOverlay = forwardRef(function DimensionOverlay({ height, diameter, visible, layout = null }, ref) {
+const DimensionOverlay = forwardRef(function DimensionOverlay({ height, diameter, visible, layout = null, label = '' }, ref) {
   const heightGroup = useRef(null), diameterGroup = useRef(null);
   const heightLine = useRef(null), diameterLine = useRef(null);
   const heightText = useRef(null), diameterText = useRef(null);
@@ -40,14 +40,14 @@ const DimensionOverlay = forwardRef(function DimensionOverlay({ height, diameter
 
   return (
     <svg className="dimension-overlay" style={{ display: visible ? undefined : 'none' }}
-      role="img" aria-label={`Overall height ${height.toFixed(1)} millimetres; overall diameter ${diameter.toFixed(1)} millimetres`}>
+      role="img" aria-label={`${label || 'Overall'} height ${height.toFixed(1)} millimetres; ${label.toLowerCase() || 'overall'} diameter ${diameter.toFixed(1)} millimetres`}>
       <g ref={heightGroup} style={{ display: 'none' }}>
         <path ref={heightLine} />
-        <text ref={heightText}>H {height.toFixed(1)} mm</text>
+        <text ref={heightText}>{label && label + ' '}H {height.toFixed(1)} mm</text>
       </g>
       <g ref={diameterGroup} style={{ display: 'none' }}>
         <path ref={diameterLine} />
-        <text ref={diameterText}>Ø {diameter.toFixed(1)} mm</text>
+        <text ref={diameterText}>{label && label + ' '}Ø {diameter.toFixed(1)} mm</text>
       </g>
     </svg>
   );

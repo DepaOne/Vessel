@@ -1,3 +1,4 @@
+import { loadManifold } from '../../src/execution/loadManifold';
 import { solvePhysicalSize } from '../../src/domain/dimensionSolve';
 import { applyProfileResize, editPhysicalDesign, previewProfileResize } from '../../src/domain/physicalParameterEditing';
 import { equalSnapshot } from '../../src/domain/geometryOwnership';
@@ -211,6 +212,7 @@ async function recovery() {
 }
 
 async function benchmark() {
+  await loadManifold();
   const lifecycle = await lifetime();
   const host = instrument();
   const report = { browser: navigator.userAgent, lifecycle };

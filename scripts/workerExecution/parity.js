@@ -57,7 +57,7 @@ export async function parity(run) {
         }
       }
     }
-    same(counts.verified, 543, '3a.7 sweep');
+    same(counts.verified, 588, 'growth sweep');
     for (const file of [defaultFile, legacyFile]) {
       const { document } = readProject(file);
       const design = document.designs[document.placements[0].designId];

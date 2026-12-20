@@ -2,4 +2,9 @@
 import { createPhysicalEngine } from './physicalEngine';
 import { serveWorker } from './workerBridge';
 
-serveWorker(globalThis, createPhysicalEngine);
+import { loadManifold } from './loadManifold';
+
+serveWorker(globalThis, async () => {
+  await loadManifold();
+  return createPhysicalEngine();
+});

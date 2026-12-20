@@ -1,77 +1,121 @@
-import { exteriorBounds } from '../utils/orderedExternalProfile';
-import { getCustomProfileInterior } from '../utils/customProfileCapacity';
-import React, { useCallback, useMemo, useState, useRef, useLayoutEffect, useEffect } from 'react';
+import React, { useCallback, useState, useRef, useLayoutEffect } from 'react';
 import ProfileEditor from './ProfileEditor';
-import { useGeometryOwnership } from '../hooks/useGeometryOwnership';
 import Cylinder from './Cylinder';
-import { createEditorModel, sampleEditorProfile } from '../utils/editableProfile';
+import { createEditorModel } from '../utils/editableProfile';
+import { identifyEditor } from '../utils/wareDocument';
+import { exteriorBounds } from '../utils/orderedExternalProfile';
 import { getDiameterForProfileHeight } from '../utils/profileDimensions';
-import { getCustomProfileCapacityMl, getCustomProfileFillLine } from '../utils/customProfileCapacity';
 
 const PreviewCylinder = React.memo(Cylinder);
+const modes = [['wireframe', 'Wireframe'], ['surface', 'Solid'], ['technical', 'Technical']];
+const explain = reason => reason?.replace(/[-_]/g, ' ');
 
-export default function ProfileWorkspace({ geometryDesign, geometrySessionId, customProfile, editableProfile, sectionKind, mirror, lockRight, height, diameter,
-  thickness, rimRadius, fillLevel, showFillLine, onApply, onCancel, renderMode = 'wireframe', technicalGrainIntensity = 1, technicalGrainScale = 0.8, technicalStippleDensity = 4, technicalShadingStrength = 1, ...appearance }) {
-  const [previewRenderMode, setPreviewRenderMode] = useState(renderMode);
-  const [initialModel] = useState(() => createEditorModel(customProfile, editableProfile, height, diameter, mirror, lockRight, sectionKind));
-  const [previewModel, setPreviewModel] = useState(initialModel);
-  const onChange = useCallback(model => setPreviewModel(model), []);
-  const sampled = useMemo(() => sampleEditorProfile(previewModel.anchors, previewModel.sectionKind), [previewModel.anchors, previewModel.sectionKind]);
-  const candidate = useMemo(() => {
-    const points = sampled;
-    if (!points) return null;
-    const complete = previewModel.sectionKind === 'complete-exterior';
-    const bounds = exteriorBounds(points);
-    const previewHeight = complete ? bounds.height : height;
-    const previewDiameter = complete ? bounds.diameter : getDiameterForProfileHeight(points, height);
-    const construction = getCustomProfileInterior(points, previewHeight, previewDiameter, thickness, rimRadius, previewModel.sectionKind);
-    if (previewDiameter <= 0) return null;
-    return {
-      points, height: previewHeight, sectionKind: previewModel.sectionKind, reason: construction.reason, thickness, rimRadius,
-      diameter: previewDiameter,
-      capacity: getCustomProfileCapacityMl(points, previewHeight, previewDiameter, thickness, rimRadius, previewModel.sectionKind),
-      fillLine: showFillLine ? getCustomProfileFillLine(points, previewHeight, previewDiameter, thickness, fillLevel, rimRadius, previewModel.sectionKind) : null
-    };
-  }, [sampled, previewModel.sectionKind, height, thickness, rimRadius, fillLevel, showFillLine]);
-  const { publish: publishDraft } = useGeometryOwnership('draft');
-  // previewModel is already published/coalesced by ProfileEditor (120 ms).
-  // Keep this owner lazy until atomic production activation.
-  useEffect(() => {
-    if (!geometryDesign) return;
-    publishDraft({ ...geometryDesign,
-      profile: { id: geometryDesign.profile.id, kind: 'bezier', sectionKind: previewModel.sectionKind, editor: previewModel },
-      dimensions: { ...geometryDesign.dimensions, height: candidate?.height ?? height,
-        diameter: candidate?.diameter ?? diameter, thickness, rimRadius, fillLevel }
-    }, { sessionId: geometrySessionId });
-  }, [publishDraft, geometryDesign, geometrySessionId, previewModel, candidate, height, diameter, thickness, rimRadius, fillLevel]);
-  const lastValidPreview = useRef(null);
-  useLayoutEffect(() => { if (candidate) lastValidPreview.current = candidate; }, [candidate]);
-  const preview = candidate || lastValidPreview.current;
-  const stale = !candidate && !!preview;
+function PreviewReadout({ snapshot, fillLevel }) {
+  const { preview, display, displayError, pending, error } = snapshot;
+  if (preview?.freshness === 'retained') return <span>Measurements unavailable while the draft is invalid.</span>;
+  if (error) return <span role="alert">Unable to verify this profile ({explain(error)}). Adjust the drawing or cancel.</span>;
+  if (pending || !preview?.measurements) return <span>Checking profile…</span>;
+  if (displayError) return <span role="alert">Preview unavailable ({explain(displayError)}). The drawing is preserved.</span>;
+  if (display?.freshness !== 'current' || display.measurements !== preview.measurements) return <span>Preparing preview…</span>;
+  const m = preview.measurements, size = display.payload.measurements;
+  const historical = !display.payload.ordered;
+  const working = historical ? m.generated?.historicalWorkingMl : m.capacity.workingMl;
+  return <>
+    <span>{size ? <>{size.basis === 'nominal' ? 'Nominal ' : !display.payload.closed ? 'Exterior ' : ''}
+      {size.height.toFixed(1)} mm high × {size.diameter.toFixed(1)} mm wide</> : 'Physical dimensions unavailable'}</span>
+    <span>{!display.payload.closed ? `Exterior only · ${explain(m.material.reason)}` :
+      Number.isFinite(working) ? `${historical ? 'Historical estimate · ' : ''}${working.toFixed(1)} mL at ${fillLevel}% fill` :
+      `Capacity unavailable · ${explain(m.capacity.reason || m.capacity.workingReason)}`}</span>
+  </>;
+}
+
+export default function ProfileWorkspace({ host, snapshot, transaction, geometryDesign, customProfile, editableProfile,
+  sectionKind, mirror, lockRight, height, diameter, thickness, fillLevel, showFillLine, renderMode = 'wireframe',
+  roughness = 0, ...appearance }) {
+  const [mode, setMode] = useState(renderMode === 'section' ? 'wireframe' : renderMode);
+  const [initialModel] = useState(() => identifyEditor(
+    createEditorModel(customProfile, editableProfile, height, diameter, mirror, lockRight, sectionKind)));
+  const previous = useRef(initialModel);
+  const [replaceHistorical, setReplaceHistorical] = useState(false);
+  const [confirm, setConfirm] = useState(false);
+  const locked = snapshot.lockedWorkingMl != null;
+  const { display, preview } = snapshot;
+  const ready = !snapshot.pending && preview?.freshness === 'current' &&
+    (snapshot.displayError || (display?.freshness === 'current' && preview.measurements === display.measurements));
+  const retained = display?.freshness === 'retained';
+
+  useLayoutEffect(() => { host.setPresentation({ mode, roughness }); }, [host, mode, roughness]);
+
+  const onChange = useCallback((model, points, sourceChanged) => {
+    setConfirm(false);
+    setReplaceHistorical(!!(sourceChanged && !geometryDesign.profile.sectionKind &&
+      geometryDesign.profile.kind !== 'default'));
+    // A fitted drawing is a view of the source. On a no-op or full local
+    // undo keep the exact original coordinates, IDs, dual sources and size.
+    let { profile, dimensions } = geometryDesign;
+    if (sourceChanged || profile.kind === 'default') {
+      const editor = identifyEditor(model, { segments: [...initialModel.segments, ...previous.current.segments] });
+      previous.current = editor;
+      profile = { kind: 'bezier', editor, ...(model.sectionKind && { sectionKind: model.sectionKind }) };
+      if (points) {
+        const size = model.sectionKind ? exteriorBounds(points) :
+          { height: dimensions.height, diameter: getDiameterForProfileHeight(points, dimensions.height) };
+        dimensions = { ...dimensions, height: size.height, diameter: size.diameter };
+      }
+    } else if (profile.editor && (model.mirror !== initialModel.mirror || model.lockRight !== initialModel.lockRight)) {
+      profile = { ...profile, editor: { ...profile.editor, mirror: model.mirror, lockRight: model.lockRight } };
+    }
+    transaction.change({ ...geometryDesign, profile, dimensions,
+      preferences: { ...geometryDesign.preferences,
+        ...(model.mirror !== initialModel.mirror && { mirror: model.mirror }),
+        ...(model.lockRight !== initialModel.lockRight && { lockRight: model.lockRight }) }
+    }, { recordHistory: false });
+  }, [transaction, geometryDesign, initialModel]);
+
+  function apply() {
+    if ((locked || replaceHistorical) && !confirm) {
+      setConfirm(true);
+      if (locked && !ready) transaction.apply();
+      return;
+    }
+    if (locked && !ready) return;
+    transaction.apply(locked ? preview : undefined);
+  }
 
   return (
     <div className="profile-workspace">
-      <ProfileEditor diagnosticThickness={thickness} initialModel={initialModel} onChange={onChange} onApply={onApply} onCancel={onCancel} preview={(
+      <ProfileEditor diagnosticThickness={thickness} initialModel={initialModel}
+        onChange={onChange} onFlush={transaction.flush} onApply={apply} onCancel={transaction.cancel}
+        applyDisabled={snapshot.confirming || (confirm && locked && !ready)}
+        applyLabel={!confirm ? 'Apply profile' : locked ? 'Confirm resized profile' : 'Confirm profile replacement'}
+        preview={(
         <section className="profile-live-preview" aria-label="Live vessel preview">
           <header className="preview-heading">
             <span className="editor-eyebrow">Live 3D preview</span>
             <div className="preview-mode-options" role="group" aria-label="3D preview mode">
-              {[['wireframe', 'Wireframe'], ['surface', 'Solid'], ['technical', 'Technical']].map(([mode, label]) => (
-                <button key={mode} aria-pressed={previewRenderMode === mode} onClick={() => setPreviewRenderMode(mode)}>
-                  {label}
-                </button>
+              {modes.map(([value, label]) => (
+                <button key={value} aria-pressed={mode === value} onClick={() => setMode(value)}>{label}</button>
               ))}
             </div>
           </header>
-          <div className="preview-stage">
-            {stale && <p className="preview-stale" role="status">Preview paused — showing the last valid exterior.</p>}
-            {preview ? <PreviewCylinder {...appearance} preserveDraftView renderMode={previewRenderMode} technicalGrainIntensity={technicalGrainIntensity} technicalGrainScale={technicalGrainScale} technicalStippleDensity={technicalStippleDensity} technicalShadingStrength={technicalShadingStrength} height={preview.height} sectionKind={preview.sectionKind} diameter={preview.diameter} thickness={preview.thickness}
-              rimRadius={preview.rimRadius} customProfile={preview.points} showFillLine={showFillLine} fillLine={preview.fillLine} />
-              : <p className="preview-empty">Your vessel will appear here when the profile has width and height.</p>}
+          <div className="preview-stage" data-validation-ms={display?.validationMs}
+            data-revision={display?.freshness === 'current' ? display.ticket.requestId : ''}
+            data-quality={display?.spec.quality}>
+            {retained && <p className="preview-stale" role="status">Preview paused — showing the last valid exterior.</p>}
+            {confirm && <p className="preview-stale" role="status">
+              {replaceHistorical && <>
+                Applying replaces the historical profile{geometryDesign.profile.conflict ? ' and its conflicting samples' : ''} with this edited curve.
+                {snapshot.draft.profile.sectionKind && ' Ware will treat it as a complete exterior. Dimensions and capacity may change.'}
+                {' '}Cancel to keep the original.
+              </>}
+              {locked && (ready ? `Resize to ${preview.measurements.material.height.toFixed(2)} × ${preview.measurements.material.diameter.toFixed(2)} mm to keep ${snapshot.lockedWorkingMl.toFixed(2)} mL?` :
+                snapshot.error ? 'No verified resize is available.' : 'Checking the locked volume…')}
+            </p>}
+            <PreviewCylinder {...appearance} preserveDraftView renderMode={mode} display={display}
+              roughness={roughness} showFillLine={showFillLine} />
           </div>
           <footer className="preview-readout">
-            {preview ? <><span>{stale ? 'Last valid preview: ' : ''}{preview.height.toFixed(1)} mm high × {preview.diameter.toFixed(1)} mm wide</span>
-              <span>{stale ? 'Measurements unavailable while the draft is invalid.' : preview.capacity === null ? `Exterior only — no validated material thickness or capacity. ${preview.reason}` : `${(preview.capacity * fillLevel / 100).toFixed(1)} mL at ${fillLevel}% fill`}</span></> : <span>Waiting for a valid profile</span>}
+            <PreviewReadout snapshot={snapshot} fillLevel={fillLevel} />
             <span>Drag to orbit · Scroll to zoom · Fit to recentre</span>
           </footer>
         </section>

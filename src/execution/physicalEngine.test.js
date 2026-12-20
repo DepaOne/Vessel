@@ -107,7 +107,7 @@ test('source, policy, construction options and disposal invalidate the matching 
   for (const key of ['construction', 'classifier', 'integrator', 'validation', 'measurement', 'solver']) {
     // Directly exercise the internal cache key. The protocol rejects
     // unrecognized versions before dispatch in normal operation.
-    const ticket = { ...job.ticket, policy: { ...job.ticket.policy, [key]: 2 } };
+    const ticket = { ...job.ticket, policy: { ...job.ticket.policy, [key]: job.ticket.policy[key] + 1 } };
     expect(engine.execute({ ...job, ticket }).stats.preparations).toBe(1);
   }
   for (const fields of [{ sourceRevision: 2 }, { epoch: 2 }, { lifetime: 2 }, { session: 'new' }]) {

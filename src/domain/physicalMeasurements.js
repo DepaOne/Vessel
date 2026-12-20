@@ -113,7 +113,8 @@ function classification(result, material, compact) {
   // from the axis to one crest run. Keep its identity even in compact trials.
   const wet = cavity.materialBoundaryEdgeIndices;
   const crest = spill.crestMaterialVertexIndices;
-  const branch = !failure && wet?.length ? [
+  const branch = !failure && result.construction === 'growth' ? result.branch ?? null :
+    !failure && wet?.length ? [
     wet[0], wet.length, wet[wet.length - 1], crest[0], crest.length, crest[crest.length - 1]
   ].join('/') : null;
   return {
@@ -165,7 +166,11 @@ export function measurePhysicalGeometry(result, design, sourceBounds, options, c
   const { interpretation, exterior, material, cavity, capacity } = result;
   const d = design?.dimensions ?? {};
   const construction = { height: scalar(d.height), diameter: scalar(d.diameter),
-    thickness: scalar(d.thickness), rimRadius: scalar(d.rimRadius) };
+    thickness: scalar(d.thickness), rimRadius: scalar(d.rimRadius),
+    ...(d.rimMode !== undefined && { rimMode: typeof d.rimMode === 'string' ? d.rimMode : null }),
+    ...(d.rimAngle !== undefined && { rimAngle: scalar(d.rimAngle) }) };
+  const growth = result.diagnostics?.growth;
+  const contoursOnly = !!(growth && material.contours && !material.boundary);
   const ordered = interpretation === 'complete-exterior';
   const { generated, verified } = generatedMeasurements(result, d);
   const external = ordered && exterior.status === 'valid' ? profileBounds(exterior.profile) : null;
@@ -179,7 +184,7 @@ export function measurePhysicalGeometry(result, design, sourceBounds, options, c
     generated.historicalBrimMl = scalar(capacity.brimMl);
     generated.historicalWorkingMl = workingMlAtFill(generated.historicalBrimMl, d.fillLevel);
   } else if (!failure) {
-    if (material.status !== 'supported') failure = unavailable('material', material.reason ?? material.status);
+    if (material.status !== 'supported' || contoursOnly) failure = unavailable('material', material.reason ?? material.status);
     else if (!coversMaterial(material.boundary, exterior.profile)) failure = unavailable('material', 'invalid-material-coverage');
   }
   const bounds = verified ? generated.bounds : failure ? null : profileBounds(material.boundary.vertices);
@@ -202,12 +207,16 @@ export function measurePhysicalGeometry(result, design, sourceBounds, options, c
   const { opening, spill } = classification(result, physical, compact);
   return freeze({
     measurementVersion: MEASUREMENT_VERSION, derivationVersion: 1, options: optionEvidence(options),
+    ...(contoursOnly && { contourBounds: { ...material.bounds } }),
     interpretation, construction,
     units: { length: 'mm', volume: 'mL' }, frame: 'construction-y-up',
     source: !exteriorFailure || generated ? sourceFrame(design?.profile, sourceBounds, construction, ordered) : null,
     exterior: authored, first: endpoint(0), terminal: endpoint(outer.points?.length - 1),
     material: physical, generated, opening, spill, capacity: measureCapacity(capacity, spill, d.fillLevel),
-    diagnostics: { exterior: exterior.status, material: material.status, cavity: cavity.status,
+    diagnostics: { exterior: exterior.status, material: contoursOnly ? 'unsupported' : material.status,
+      ...(growth && { engine: growth.engine, enclosedCount: growth.enclosedCount ?? null,
+        annular: !!result.diagnostics.classification?.annulus, materialReason: material.reason ?? null }),
+      cavity: cavity.status,
       capacity: capacity.status, cavityReason: cavity.reason ?? null }
   });
 }

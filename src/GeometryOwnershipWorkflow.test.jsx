@@ -1,65 +1,82 @@
 import React from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import App from './App';
+import { installTestGrowth } from './testFixtures/installTestGrowth';
 import defaultProject from './testFixtures/step0/default.json';
 import { readProject } from './utils/wareDocument';
-import { deriveDesignGeometry } from './domain/deriveDesignGeometry';
+import { createSyncTransport } from './execution/syncTransport';
+import { sampleEditorProfile } from './utils/editableProfile';
 
-const mockOwners = [];
-let mockEditor;
-jest.mock('./domain/deriveDesignGeometry', () => ({ deriveDesignGeometry: jest.fn(() => { throw new Error('Preparatory owners must stay dormant'); }) }));
-jest.mock('./domain/geometryOwnership', () => {
-  const actual = jest.requireActual('./domain/geometryOwnership');
-  return { ...actual, createGeometryOwner: (...args) => {
-    const owner = actual.createGeometryOwner(...args);
-    mockOwners.push({ context: args[0], owner });
-    return owner;
-  } };
+let mockEditor, mockDisplay;
+jest.mock('./components/Cylinder', () => props => {
+  mockDisplay = props.display;
+  return <div />;
 });
-jest.mock('./components/Cylinder', () => () => <div />);
 jest.mock('./components/ProfileEditor', () => props => {
   mockEditor = props;
   return <div>{props.preview}<button onClick={props.onCancel}>Cancel draft</button></div>;
 });
 
-beforeEach(() => { mockOwners.length = 0; deriveDesignGeometry.mockClear(); });
-const current = () => mockOwners.find(item => item.context === 'current').owner;
+beforeAll(async () => { await installTestGrowth(); });
+function studio() {
+  const jobs = [];
+  render(<App createTransport={() => {
+    const transport = createSyncTransport();
+    return { ...transport, run(job, reply, fail) {
+      jobs.push(job);
+      transport.run(job, reply, fail);
+    } };
+  }} />);
+  return () => jobs.filter(j => j.ticket.operation !== 'display').at(-1);
+}
+const click = name => fireEvent.click(screen.getByRole('button', { name }));
+function publishDraft(editor, model) {
+  act(() => {
+    editor.onChange(model, sampleEditorProfile(model.anchors, model.sectionKind), true);
+    editor.onFlush();
+  });
+}
 
-test('App publishes immutable edits and undo/redo while viewport changes never invalidate geometry', () => {
-  render(<App />);
-  const initial = current().getSnapshot();
+test('physical edits publish immutable designs and a matching display. View changes only prepare buffers', () => {
+  const latest = studio();
+  const initial = latest();
   expect(initial.design.id).toBeTruthy();
   expect(Object.isFrozen(initial.design)).toBe(true);
+  expect(mockDisplay.ticket.intent.physicalRequestId).toBe(initial.ticket.requestId);
   fireEvent(window, new Event('resize'));
-  expect(current().getSnapshot()).toBe(initial);
+  fireEvent.click(screen.getByRole('radio', { name: 'Technical' }));
+  expect(latest()).toBe(initial);
+  expect(mockDisplay.stats.derivations).toBe(0);
+  expect(mockDisplay.payload.mode).toBe('technical');
   const input = screen.getByRole('spinbutton', { name: 'Overall height (mm)' });
   fireEvent.change(input, { target: { value: '150' } });
-  expect(current().getSnapshot().design.dimensions.height).toBe(150);
-  expect(current().getSnapshot().geometryRevision).toBeGreaterThan(initial.geometryRevision);
-  fireEvent.click(screen.getByRole('button', { name: /Undo/ }));
-  expect(current().getSnapshot().design.dimensions.height).toBe(initial.design.dimensions.height);
-  fireEvent.click(screen.getByRole('button', { name: /Redo/ }));
-  expect(current().getSnapshot().design.dimensions.height).toBe(150);
-  expect(deriveDesignGeometry).not.toHaveBeenCalled();
+  expect(mockDisplay.measurements.material.height).toBe(150);
+  expect(mockDisplay.ticket.geometryRevision).toBeGreaterThan(initial.ticket.geometryRevision);
+  expect(mockDisplay.stats.derivations).toBe(0);
+  click('Undo');
+  expect(latest().design.dimensions.height).toBe(initial.design.dimensions.height);
+  click('Redo');
+  expect(latest().design.dimensions.height).toBe(150);
+  expect(mockDisplay.ticket.epoch).toBe(latest().ticket.epoch);
 });
 
-test('published drafts are isolated, discarded on cancel, and do not evaluate unified geometry', () => {
-  render(<App />);
-  fireEvent.click(screen.getByRole('button', { name: 'Edit profile' }));
-  const committed = current().getSnapshot();
-  const draft = mockOwners.find(item => item.context === 'draft').owner;
-  const firstDraft = draft.getSnapshot();
-  act(() => mockEditor.onChange({ ...mockEditor.initialModel,
-    anchors: mockEditor.initialModel.anchors.map((a, i) => i === 1 ? { ...a, x: a.x + 2 } : a) }));
-  expect(draft.getSnapshot().revision).toBeGreaterThan(firstDraft.revision);
-  expect(current().getSnapshot()).toBe(committed);
-  fireEvent.click(screen.getByRole('button', { name: 'Cancel draft' }));
-  expect(current().getSnapshot().design.profile).toEqual(committed.design.profile);
-  fireEvent.click(screen.getByRole('button', { name: 'Edit profile' }));
-  const drafts = mockOwners.filter(item => item.context === 'draft');
-  expect(drafts).toHaveLength(2);
-  expect(drafts[1].owner.getSnapshot().revision).toBe(1);
-  expect(deriveDesignGeometry).not.toHaveBeenCalled();
+test('draft publications use their own source and restore committed ownership on cancellation', () => {
+  studio();
+  const committed = mockDisplay;
+  click('Edit profile');
+  const model = mockEditor.initialModel;
+  publishDraft(mockEditor, model);
+  const first = mockDisplay.ticket;
+  publishDraft(mockEditor, { ...model,
+    anchors: model.anchors.map((a, i) => i === 1 ? { ...a, x: a.x + 2 } : a) });
+  expect(mockDisplay.ticket.context).toBe('draft');
+  expect(mockDisplay.ticket.sourceRevision).toBeGreaterThan(first.sourceRevision);
+  expect(mockDisplay.measurements.diagnostics.engine).toBe('manifold-3d@4.0.0');
+  click('Cancel draft');
+  expect(mockDisplay).toBe(committed);
+  click('Edit profile');
+  publishDraft(mockEditor, mockEditor.initialModel);
+  expect(mockDisplay.ticket.transactionId).toBeGreaterThan(first.transactionId);
 });
 
 test('only accepted opens advance session identity and retired draft callbacks cannot touch a new draft', async () => {
@@ -70,32 +87,29 @@ test('only accepted opens advance session identity and retired draft callbacks c
     if (data === doc) await screen.findByText('Opened same.json');
     else await screen.findByText(/Could not open/);
   };
-  const edit = () => fireEvent.click(screen.getByRole('button', { name: 'Edit profile' }));
-  render(<App />);
+  const latest = studio();
   await upload(doc);
-  edit();
+  click('Edit profile');
   const old = mockEditor;
-  const first = current().getSnapshot();
+  const first = latest();
   await upload({});
-  expect(current().getSnapshot()).toBe(first);
+  expect(latest()).toBe(first);
   expect(screen.getByText('Cancel draft')).toBeInTheDocument();
   await upload(doc);
   expect(screen.queryByText('Cancel draft')).toBeNull();
-  edit();
-  const second = current().getSnapshot();
-  expect(second.sessionId).not.toBe(first.sessionId);
+  click('Edit profile');
+  const second = latest();
+  expect(second.ticket.session).not.toBe(first.ticket.session);
   expect(second.design).toEqual(first.design);
-  const draft = mockOwners.filter(item => item.context === 'draft')[1].owner;
-  const published = draft.getSnapshot();
-  expect(published.sessionId).toBe(second.sessionId);
+  publishDraft(mockEditor, mockEditor.initialModel);
+  const published = mockDisplay;
+  expect(published.ticket.session).toBe(second.ticket.session);
   act(() => {
-    old.onChange({ ...old.initialModel, anchors: [] });
-    old.onApply('', old.initialModel);
+    old.onChange({ ...old.initialModel, anchors: [] }, null, true);
+    old.onApply();
     old.onCancel();
   });
-  expect(draft.getSnapshot()).toBe(published);
-  expect(current().getSnapshot()).toBe(second);
+  expect(mockDisplay).toBe(published);
   fireEvent.click(screen.getByText('Cancel draft'));
   expect(screen.getByRole('button', { name: 'Undo' })).toBeDisabled();
-  expect(deriveDesignGeometry).not.toHaveBeenCalled();
 });

@@ -1,15 +1,25 @@
+/* eslint-disable testing-library/no-node-access, testing-library/no-container -- Tests inspect SVG path and control point coordinates without ARIA roles. */
 import React from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import App from './App';
+import { installTestGrowth } from './testFixtures/installTestGrowth';
 import ContainerSVG, { buildSideProfilePath } from './components/ContainerSVG';
 import SVGImporter from './components/SVGImporter';
 import { validProfiles } from './testFixtures/ordered/profiles';
 import defaultProject from './testFixtures/step0/default.json';
+import editableProject from './testFixtures/step0/editable.json';
 import { readProject, updateDocument, documentToState } from './utils/wareDocument';
 import { createEditorModel } from './utils/editableProfile';
 import { deriveOrderedVessel } from './utils/orderedVesselGeometry';
+import { growthDesign } from './testFixtures/ordered/growthProfiles';
+beforeAll(async () => { await installTestGrowth(); });
+
 const kind='complete-exterior';
-jest.mock('./components/Cylinder',()=>function Preview(props){return <output data-testid="ordered-preview">{JSON.stringify(props)}</output>;});
+jest.mock('./components/Cylinder',()=>function Preview({display, customProfile}){
+  const payload=display?.payload;
+  return <output data-testid="ordered-preview">{JSON.stringify({customProfile, ...payload?.measurements,
+    profile:payload?.profile, closed:payload?.closed, capacity:display?.measurements?.capacity})}</output>;
+});
 beforeEach(()=>jest.spyOn(console,'log').mockImplementation(()=>{}));
 afterEach(()=>{jest.restoreAllMocks();delete window.showOpenFilePicker;delete window.showSaveFilePicker;});
 const preview=()=>JSON.parse(screen.getByTestId('ordered-preview').textContent);
@@ -61,14 +71,65 @@ test('recess edit/Apply is atomic, Cancel isolated, undo/redo exact, file/editor
   expect(documentToState(disk).customProfile[0].y).toBe(5);
 });
 test('unsupported cavity is explicitly unavailable and cannot drive a target-volume edit',async()=>{
-  const disk=fixture(validProfiles.reversal);
+  const disk=fixture();
+  const {profile,dimensions}=growthDesign('deep-crown');
+  Object.assign(disk.designs[disk.placements[0].designId],{profile,dimensions});
   window.showOpenFilePicker=jest.fn(async()=>[{name:'returning.json',getFile:async()=>({name:'returning.json',text:async()=>JSON.stringify(disk)})}]);
   render(<App/>);fireEvent.click(screen.getByRole('button',{name:'Open…'}));await screen.findByText('Opened returning.json');
-  expect(screen.getByText(/Capacity unavailable:/)).toBeInTheDocument();
+  expect(screen.getByText(/Capacity unavailable/)).toBeInTheDocument();
   const before=preview();
-  fireEvent.change(screen.getByRole('spinbutton',{name:'Usable volume (mL)'}),{target:{value:'400'}});
-  expect(screen.getByRole('alert')).toHaveTextContent('Capacity unavailable');
+  expect(before).toMatchObject({closed:true, diameter:92, capacity:{available:false,workingMl:null}});
+  expect(before.height).toBeCloseTo(65.4,10);
+  const input=screen.getByRole('spinbutton',{name:'Volume (mL)'});
+  expect(input).toBeDisabled();
+  fireEvent.change(input,{target:{value:'400'}});
   expect(preview()).toEqual(before);
+});
+
+test('a locally undone conflict stays exact; splitting a segment requires confirmation and changes only new adjacency IDs', async () => {
+  const imported = JSON.parse(JSON.stringify(editableProject));
+  imported.profile.data[2].x -= 2;
+  const disk = readProject(imported).document;
+  const id = disk.placements[0].designId;
+  const original = disk.designs[id].profile;
+  expect(original.conflict).toBe(true);
+  let saved;
+  window.showOpenFilePicker = jest.fn(async () => [{ name: 'conflict.json',
+    getFile: async () => ({ name: 'conflict.json', text: async () => JSON.stringify(disk) }) }]);
+  window.showSaveFilePicker = jest.fn(async () => ({ name: saved ? 'edited.json' : 'copy.json', createWritable: async () => ({
+    write: async text => { saved = JSON.parse(text); }, close: async () => {}
+  }) }));
+  const click = name => fireEvent.click(screen.getByRole('button', { name }));
+  render(<App />);
+  click('Open…');
+  await screen.findByText(/Opened conflict.json.*original outline retained/);
+  click('Edit profile');
+  click('Clear');
+  click('Undo');
+  click('Apply profile');
+  expect(screen.getByRole('button', { name: 'Undo' })).toBeDisabled();
+  click('Save as…');
+  await screen.findByText('Saved copy.json');
+  expect(saved.designs[id].profile).toEqual(original);
+  click('Edit profile');
+  click('Insert point');
+  const svg = screen.getByLabelText('Editable vessel profile');
+  svg.createSVGPoint = () => ({ x: 0, y: 0, matrixTransform() { return this; } });
+  svg.getScreenCTM = () => ({ inverse: () => ({}) });
+  fireEvent.mouseDown(svg, { button: 0, clientX: 16, clientY: 100 });
+  click('Apply profile');
+  expect(screen.getByText(/conflicting samples/)).toHaveTextContent('complete exterior');
+  click('Confirm profile replacement');
+  expect(preview().customProfile[1]).toEqual({ x: 16, y: 0 });
+  click('Save as…');
+  await screen.findByText('Saved edited.json');
+  const { anchors, segments } = saved.designs[id].profile.editor;
+  expect(anchors).toHaveLength(4);
+  expect([anchors[0].id, anchors[2].id, anchors[3].id]).toEqual(original.editor.anchors.map(a => a.id));
+  expect(segments[2].id).toBe(original.editor.segments[1].id);
+  expect(segments.map(s => s.id)).not.toContain(original.editor.segments[0].id);
+  click('Undo');
+  expect(preview().customProfile).toEqual(original.legacySamples);
 });
 test('2D uses the identical material section as 3D, and an unsupported exterior stays open',()=>{
   const points=validProfiles.recessed,geometry=deriveOrderedVessel(points,59,92,2,0);

@@ -36,6 +36,7 @@ function allowances(points, t) {
 export function directPair(geometry, { height, diameter }) {
   const m = geometry.physicalMeasurements;
   if (m.interpretation !== 'complete-exterior' || m.construction.rimRadius !== 0) return null;
+  if ((m.construction.rimMode ?? 'normal') !== 'normal') return null;
   const extra = allowances(geometry.exterior.profile, m.construction.thickness);
   return extra && { height: height - extra.height, diameter: diameter - extra.diameter };
 }
@@ -47,7 +48,7 @@ export function reducedSizing(geometry, { height, diameter, brimMl }) {
   if (m?.interpretation !== 'complete-exterior' || !m.material.available || !m.capacity.available ||
       !points || fixedHeight === (diameter != null) || !positive(height ?? diameter) || !positive(brimMl)) return null;
   const { height: h, diameter: d, thickness: t, rimRadius } = m.construction;
-  if (rimRadius !== 0) return null;
+  if (rimRadius !== 0 || (m.construction.rimMode ?? 'normal') !== 'normal') return null;
 
   const [axis, foot, tip] = points;
   if (points.length === 3 && axis.y === 0 && foot.y === 0) {

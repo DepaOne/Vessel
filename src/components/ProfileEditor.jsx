@@ -1,6 +1,8 @@
 import { inspectExteriorEditor } from '../utils/orderedExternalProfile';
 import { editorLimitError } from '../utils/profileLimits';
-import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useRef, useEffect, useLayoutEffect, useCallback, useMemo } from 'react';
+import { flushSync } from 'react-dom';
+import { createWareId } from '../utils/wareDocument';
 import { Bezier } from 'bezier-js';
 import './ProfileEditor.css';
 import { anchorsToPath, sampleEditorProfile } from '../utils/editableProfile';
@@ -9,10 +11,17 @@ import { anchorsToPath, sampleEditorProfile } from '../utils/editableProfile';
 const GeometryDiagnostics = process.env.NODE_ENV !== 'production'
     ? require('./ProfileGeometryDiagnostics').default : null;
 
-export default function ProfileEditor({ onApply, onCancel, onChange, initialModel, preview, diagnosticThickness }) {
+export default function ProfileEditor({ onApply, onCancel, onChange, onFlush, initialModel, preview, diagnosticThickness,
+    applyLabel = 'Apply profile', applyDisabled = false }) {
     // Model: each anchor has optional incoming (c1) and outgoing (c2) handles.
     // Segment i -> i+1 uses C p[i].c2 (control1) and p[i+1].c1 (control2)
-    const [anchors, setAnchors] = useState(() => initialModel?.anchors || []);
+    const [anchors, renderAnchors] = useState(() => initialModel?.anchors || []);
+    // A native mousemove can still be queued in React when mouseup arrives.
+    const latest = useRef(anchors);
+    const setAnchors = useCallback(change => {
+        latest.current = typeof change === 'function' ? change(latest.current) : change;
+        renderAnchors(latest.current);
+    }, []);
     const [selectedIdx, setSelectedIdx] = useState(null);
     const [tool, setTool] = useState('select');
     const [showDiagnostics, setShowDiagnostics] = useState(false);
@@ -75,25 +84,17 @@ export default function ProfileEditor({ onApply, onCancel, onChange, initialMode
     }, [anchors, initialModel]);
     const sectionKind = initialModel?.sectionKind || (sourceChanged && anchors[0]?.x === 0 ? 'complete-exterior' : undefined);
     const model = useMemo(() => ({ ...initialModel, anchors, mirror, lockRight, ...(sectionKind ? {sectionKind} : {}) }), [initialModel, anchors, mirror, lockRight, sectionKind]);
-    const latestModel = useRef(model);
-    latestModel.current = model;
-    const publishedModel = useRef(null);
-    const publishModel = useCallback(() => {
-        if (publishedModel.current !== latestModel.current) {
-            publishedModel.current = latestModel.current;
-            onChange?.(latestModel.current);
-        }
-    }, [onChange]);
     const inspected = useMemo(() => sectionKind ? inspectExteriorEditor(anchors) : {points:sampleEditorProfile(anchors)}, [anchors, sectionKind]);
     const validProfile = inspected.points;
-    const valid = !!validProfile;
-    // Coalesce continuous drags, but publish validity transitions immediately.
-    useEffect(() => {
-        publishModel();
-        const timer = setInterval(publishModel, 120);
-        return () => clearInterval(timer);
-    }, [publishModel]);
-    useEffect(() => { publishModel(); }, [valid, publishModel]);
+    // Invalidate immediately. The host alone controls preview cadence.
+    const last = useRef(null);
+    useLayoutEffect(() => {
+        const changed = last.current?.model !== model;
+        const released = last.current?.drag && !drag;
+        last.current = { model, drag };
+        if (changed) onChange?.(model, validProfile, sourceChanged);
+        if (released || (changed && !drag)) onFlush?.();
+    }, [model, drag, onChange, onFlush, sourceChanged, validProfile]);
 
     // Keybindings: Space (pan), Delete, Undo/Redo
     useEffect(() => {
@@ -139,6 +140,14 @@ export default function ProfileEditor({ onApply, onCancel, onChange, initialMode
         }
 
         if (e.button !== 0) return;
+        const { pointType, anchorIndex } = e.target.dataset;
+        if (pointType) {
+            const i = Number(anchorIndex);
+            pushHistory(anchors);
+            if (pointType === 'anchor') setSelectedIdx(i);
+            setDrag({ type: pointType, i });
+            return;
+        }
 
         const pt = svg.createSVGPoint();
         pt.x = e.clientX; pt.y = e.clientY;
@@ -161,7 +170,7 @@ export default function ProfileEditor({ onApply, onCancel, onChange, initialMode
         // Click begins a new anchor. If user drags, we’ll create a curve (Illustrator-style).
         const nx = anchors.length === 0 ? 0 : lockRight ? Math.max(0, mx) : mx;
         pushHistory(anchors);
-        setAnchors([...anchors, { x: nx, y: my }]);
+        setAnchors([...anchors, { id: createWareId(), x: nx, y: my }]);
         setSelectedIdx(anchors.length);
         setDrag({ type: 'placing', i: anchors.length, sx: mx, sy: my });
     };
@@ -261,7 +270,10 @@ export default function ProfileEditor({ onApply, onCancel, onChange, initialMode
 
         const onUp = () => {
             if (panRef.current.active) panRef.current.active = false;
-            if (drag) setDrag(null);
+            if (drag) flushSync(() => {
+                renderAnchors(latest.current);
+                setDrag(null);
+            });
         };
 
         window.addEventListener('mousemove', onMove);
@@ -270,7 +282,7 @@ export default function ProfileEditor({ onApply, onCancel, onChange, initialMode
             window.removeEventListener('mousemove', onMove);
             window.removeEventListener('mouseup', onUp);
         };
-    }, [drag, viewBox, lockRight, sectionKind]);
+    }, [drag, viewBox, lockRight, sectionKind, setAnchors]);
 
     // Nearest segment (cubic if a.c2 && b.c1, else line)
     function findNearestSegment(mx, my, pts) {
@@ -306,6 +318,7 @@ export default function ProfileEditor({ onApply, onCancel, onChange, initialMode
 
             const a2 = { ...a, c2: { x: left.points[1].x, y: left.points[1].y } };
             const midA = {
+                id: createWareId(),
                 ...mid,
                 c1: { x: left.points[2].x, y: left.points[2].y },   // mid incoming
                 c2: { x: right.points[1].x, y: right.points[1].y }, // mid outgoing
@@ -317,7 +330,7 @@ export default function ProfileEditor({ onApply, onCancel, onChange, initialMode
         } else {
             const mx = a.x + (b.x - a.x) * t;
             const my = a.y + (b.y - a.y) * t;
-            next.splice(i + 1, 0, { x: mx, y: my });
+            next.splice(i + 1, 0, { id: createWareId(), x: mx, y: my });
             return next;
         }
     }
@@ -428,7 +441,7 @@ export default function ProfileEditor({ onApply, onCancel, onChange, initialMode
             </details>
                 <div className="editor-actions">
                     <button onClick={onCancel}>Cancel</button>
-                    <button className="apply-profile" onClick={onDone} disabled={!validProfile}>Apply profile</button>
+                    <button className="apply-profile" onClick={onDone} disabled={!validProfile || applyDisabled}>{applyLabel}</button>
                 </div>
 
             </div>
@@ -457,40 +470,7 @@ export default function ProfileEditor({ onApply, onCancel, onChange, initialMode
                 )}
                 {GeometryDiagnostics && showDiagnostics && <GeometryDiagnostics anchors={anchors}
                     thickness={diagnosticThickness} viewBox={viewBox} />}
-                {/* Handles and anchors */}
-                {anchors.map((p, i) => (
-                    <g key={i}>
-                        {p.c1 && <line className="handle-line" x1={p.x} y1={p.y} x2={p.c1.x} y2={p.c1.y} />}
-                        {p.c2 && <line className="handle-line" x1={p.x} y1={p.y} x2={p.c2.x} y2={p.c2.y} />}
-
-                        {p.c1 && (
-                            <circle
-                                className="handle"
-                                cx={p.c1.x}
-                                cy={p.c1.y}
-                                r={viewBox.w / 140}
-                                onMouseDown={(e) => { e.stopPropagation(); if (tool === 'pan' || spaceDownRef.current || e.button === 1) { onCanvasMouseDown(e); return; } if (e.button !== 0) return; svgRef.current.focus(); pushHistory(anchors); setDrag({ type: 'c1', i }); }}
-                            />
-                        )}
-                        {p.c2 && (
-                            <circle
-                                className="handle"
-                                cx={p.c2.x}
-                                cy={p.c2.y}
-                                r={viewBox.w / 140}
-                                onMouseDown={(e) => { e.stopPropagation(); if (tool === 'pan' || spaceDownRef.current || e.button === 1) { onCanvasMouseDown(e); return; } if (e.button !== 0) return; svgRef.current.focus(); pushHistory(anchors); setDrag({ type: 'c2', i }); }}
-                            />
-                        )}
-
-                        <circle
-                            className={`anchor${i === selectedIdx ? ' selected' : ''}`}
-                            cx={p.x}
-                            cy={p.y}
-                            r={viewBox.w / 110}
-                            onMouseDown={(e) => { e.stopPropagation(); if (tool === 'pan' || spaceDownRef.current || e.button === 1) { onCanvasMouseDown(e); return; } if (e.button !== 0) return; svgRef.current.focus(); pushHistory(anchors); setSelectedIdx(i); setDrag({ type: 'anchor', i }); }}
-                        />
-                    </g>
-                ))}
+                <ControlPoints anchors={anchors} selectedIdx={selectedIdx} width={viewBox.w} />
             </svg>
             <p className={`editor-hint${!validProfile ? ' editor-validation' : ''}`} role={!validProfile ? 'status' : undefined}>
                 {!validProfile ? editorLimitError(anchors) || (inspected.validation ? `Invalid exterior: ${inspected.validation.reason.replace(/_/g, ' ')}. Your draft is retained; adjust the curve or cancel.` : 'Add a profile with both width and height to preview and apply.') : <>
@@ -503,3 +483,21 @@ export default function ProfileEditor({ onApply, onCancel, onChange, initialMode
         </div>
     );
 }
+
+
+// Keep the potentially dense drawing independent of worker and camera updates.
+// Delegate presses to the SVG so each node carries only its role and index.
+const ControlPoints = React.memo(function ControlPoints({ anchors, selectedIdx, width }) {
+    return anchors.map((p, i) => (
+        <g key={p.id || i}>
+            {p.c1 && <line className="handle-line" x1={p.x} y1={p.y} x2={p.c1.x} y2={p.c1.y} />}
+            {p.c2 && <line className="handle-line" x1={p.x} y1={p.y} x2={p.c2.x} y2={p.c2.y} />}
+            {p.c1 && <circle className="handle" cx={p.c1.x} cy={p.c1.y} r={width / 140}
+                data-point-type="c1" data-anchor-index={i} />}
+            {p.c2 && <circle className="handle" cx={p.c2.x} cy={p.c2.y} r={width / 140}
+                data-point-type="c2" data-anchor-index={i} />}
+            <circle className={`anchor${i === selectedIdx ? ' selected' : ''}`} cx={p.x} cy={p.y}
+                r={width / 110} data-point-type="anchor" data-anchor-index={i} />
+        </g>
+    ));
+});

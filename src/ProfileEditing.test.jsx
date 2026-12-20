@@ -1,9 +1,13 @@
+/* eslint-disable testing-library/no-node-access, testing-library/no-container -- Tests inspect SVG path and control point coordinates without ARIA roles. */
 import React from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import App from './App';
+import { installTestGrowth } from './testFixtures/installTestGrowth';
 
-jest.mock('./components/Cylinder', () => function Preview({ customProfile }) {
-  return <output data-testid="rendered-profile">{JSON.stringify(customProfile)}</output>;
+beforeAll(async () => { await installTestGrowth(); });
+
+jest.mock('./components/Cylinder', () => function Preview({ display }) {
+  return <output data-testid="rendered-profile">{JSON.stringify(display?.payload?.profile)}</output>;
 });
 jest.mock('./components/ContainerSVG', () => () => null);
 
@@ -16,6 +20,7 @@ test('live draft is isolated, cancel restores the vessel, and applied curves can
   fireEvent.click(screen.getByRole('button', { name: 'Edit profile' }));
   expect(screen.getByLabelText('Live vessel preview')).toBeInTheDocument();
   const lastValidPreview = screen.getByTestId('rendered-profile').textContent;
+  expect(lastValidPreview).not.toBe('');
   fireEvent.click(screen.getByRole('button', { name: 'Clear' }));
   act(() => jest.advanceTimersByTime(120));
   // Intentional correction: invalid drafts retain the last valid mesh/camera.

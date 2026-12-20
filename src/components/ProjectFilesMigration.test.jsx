@@ -88,3 +88,28 @@ test('malformed Ware load cannot replace the active project or its save destinat
   click('Save'); expect(await screen.findByRole('alert')).toHaveTextContent('different destination');
   expect(original.createWritable).not.toHaveBeenCalled();
 });
+
+test('adding termination forces a copy and protects both earlier formats through later saves', async () => {
+  const original = handle('Original.json');
+  const v1 = handle('First.json');
+  const v2 = handle('Rim.json');
+  const doc = readProject(legacy).document;
+  window.showOpenFilePicker = jest.fn(async () => [original]);
+  window.showSaveFilePicker = jest.fn().mockResolvedValueOnce(v1).mockResolvedValueOnce(v1)
+    .mockResolvedValueOnce(v2).mockResolvedValueOnce(original);
+  render(<ProjectFiles getProject={() => doc} onLoad={jest.fn()} />);
+  click('Open…');
+  await screen.findByText('Opened Original.json');
+  click('Save');
+  await screen.findByText('Saved First.json');
+  doc.version = 2;
+  click('Save');
+  expect(await screen.findByRole('alert')).toHaveTextContent('different destination');
+  expect(v1.createWritable).toHaveBeenCalledTimes(1);
+  click('Save');
+  await screen.findByText('Saved Rim.json');
+  click('Save as…');
+  expect(await screen.findByRole('alert')).toHaveTextContent('different destination');
+  expect(original.createWritable).not.toHaveBeenCalled();
+  expect(v2.createWritable).toHaveBeenCalledTimes(1);
+});

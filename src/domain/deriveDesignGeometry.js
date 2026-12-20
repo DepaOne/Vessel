@@ -10,6 +10,8 @@ import { validateEditorModel } from '../utils/editableProfile';
 import { getFilledVolumeMl } from '../utils/vesselCapacity';
 import { profileBounds } from './measurementExtrema';
 import { measurePhysicalGeometry, measurementsAtFill } from './physicalMeasurements';
+import { isGrowthInstalled } from './growth/runtime';
+import { constructGrowth } from './growth/materialGrowth';
 
 const pending = () => ({ status: 'not-evaluated', reason: 'upstream-stage-unavailable' });
 const validPoints = (points, minimum) => Array.isArray(points) && points.length >= minimum &&
@@ -203,12 +205,23 @@ function construct(design, options, source) {
         result.material = { status: 'invalid-input', reason: 'invalid-material-options' };
         return result;
     }
-    if (exterior.length > MAX_MATERIAL_SECTION_POINTS) {
+    // Preserve the previous offset implementation strictly for the original
+    // differential tests. A worker that has not initialized cannot silently
+    // select another constructor, including after a Manifold refusal.
+    const growth = process.env.NODE_ENV !== 'test' || isGrowthInstalled();
+    if (growth || exterior.length > MAX_MATERIAL_SECTION_POINTS) {
         const validation = validateExterior(exterior);
         setExteriorFromValidation(validation);
         if (!validation.valid) {
             result.material = { status: 'not-evaluated', reason: 'invalid-exterior' };
             return result;
+        }
+        if (growth) {
+            if (exterior.length > MAX_MATERIAL_SECTION_POINTS) {
+                result.material = { status: 'incomplete', reason: 'section-point-budget-exceeded' };
+                return result;
+            }
+            return constructGrowth(result, design, source.bounds, options);
         }
     }
     const material = constructOrderedMaterialSection(exterior, thickness, options.material);

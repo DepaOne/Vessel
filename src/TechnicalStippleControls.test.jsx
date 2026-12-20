@@ -1,6 +1,9 @@
 import React from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
 import App from './App';
+import { installTestGrowth } from './testFixtures/installTestGrowth';
+
+beforeAll(async () => { await installTestGrowth(); });
 
 jest.mock('./components/Cylinder', () => function Preview(props) {
   return <output data-testid="stipple-settings">{JSON.stringify({

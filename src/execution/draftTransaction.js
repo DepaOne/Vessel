@@ -3,7 +3,7 @@ import { ownDesign, patchedDesign } from './protocol';
 
 // The live model is always the freely edited source. A compensation preview
 // is a separate proposal tied to that exact model sequence.
-export function createDraft(start, { active, changed, requestApply, cancel }) {
+export function createDraft(start, { active, changed, requestApply, cancel, flush }) {
   let model = start, sequence = 0, preview = null, retained = null;
   const past = [], future = [];
   function replace(next) {
@@ -13,13 +13,21 @@ export function createDraft(start, { active, changed, requestApply, cancel }) {
     changed();
     return true;
   }
-  function change(next) {
+  function change(next, { recordHistory = true } = {}) {
     if (!active() || next?.id !== start.id || !next.profile || !next.dimensions) return false;
     const { height, diameter } = next.dimensions;
-    const edited = ownDesign({ ...start, profile: next.profile, dimensions: { ...start.dimensions, height, diameter } });
+    const { mirror, lockRight } = next.preferences ?? {};
+    const preferences = start.preferences && typeof mirror === 'boolean' && typeof lockRight === 'boolean'
+      ? { preferences: { ...start.preferences, mirror, lockRight } } : {};
+    const edited = ownDesign({ ...start, ...preferences, profile: next.profile,
+      dimensions: { ...start.dimensions, height, diameter } });
     if (equalSnapshot(edited, model)) return true;
-    past.push(model);
-    if (past.length > 100) past.shift();
+    // The canvas owns its local anchor undo stack, one snapshot per gesture.
+    // Avoid keeping every raw mousemove in a second stack.
+    if (recordHistory) {
+      past.push(model);
+      if (past.length > 100) past.shift();
+    }
     future.length = 0;
     return replace(edited);
   }
@@ -44,7 +52,7 @@ export function createDraft(start, { active, changed, requestApply, cancel }) {
   return {
     model: () => model, sequence: () => sequence, preview: () => preview, present,
     controls: Object.freeze({
-      change, undo: () => move(past, future), redo: () => move(future, past),
+      change, flush: () => active() && flush(), undo: () => move(past, future), redo: () => move(future, past),
       apply(accepted) {
         if (!active() || (accepted !== undefined &&
             (accepted !== preview || preview?.freshness !== 'current'))) return false;

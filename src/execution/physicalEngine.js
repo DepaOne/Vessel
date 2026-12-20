@@ -4,6 +4,8 @@ import { equalSnapshot, immutableGeometrySnapshot } from '../domain/geometryOwne
 import { editPhysicalDesign, verifyProfileResize } from '../domain/physicalParameterEditing';
 import { validDimensions, validSource } from '../domain/sizingVerification';
 import { profilesAgree } from '../domain/designProfile';
+import { editGenerated } from './generatedEditing';
+import { prepareDisplay } from '../rendering/displayPreparation';
 import { ownSource } from './ownedSource';
 
 // One immutable source and at most one compatible full result per owner.
@@ -29,7 +31,7 @@ function sourceFor(owners, ticket, design, stats) {
 
 function sameConstruction(a, b) {
   return a.height === b.height && a.diameter === b.diameter &&
-    a.thickness === b.thickness && a.rimRadius === b.rimRadius;
+    a.thickness === b.thickness && a.rimRadius === b.rimRadius && a.rimMode === b.rimMode && a.rimAngle === b.rimAngle;
 }
 
 function startingEvidence({ material, source, spill, capacity }) {
@@ -77,6 +79,7 @@ function run(ticket, design, execution) {
   const { operation, intent, lockedWorkingMl, geometryOptions, maxEvaluations } = ticket;
   const options = { lockedWorkingMl, geometryOptions, maxEvaluations };
   switch (operation) {
+    case 'generated-edit': return editGenerated(ticket, design, execution);
     case 'edit': return editPhysicalDesign(design, intent, options, execution);
     case 'solve': return solvePhysicalSize(design, intent, options, execution);
     case 'apply':
@@ -136,9 +139,26 @@ export function createPhysicalEngine() {
     const settings = ticket.geometryOptions ?? {};
     if (!equalSnapshot(settings, owner.settings)) {
       owner.settings = immutableGeometrySnapshot(settings);
-      owner.geometry = null;
+      owner.geometry = owner.preview = null;
     }
 
+    if (ticket.operation === 'display') {
+      const cached = [owner.preview, owner.geometry].find(g => g &&
+        sameConstruction(design.dimensions, g.physicalMeasurements.construction));
+      // A worker replacement may have lost its one compatible construction.
+      const geometry = cached ? geometryAtFill(cached, design.dimensions.fillLevel) : owner.derive(design, settings);
+      if (cached) stats.cacheHits++;
+      else { owner.geometry = geometry; stats.derivations++; }
+      const start = performance.now();
+      try {
+        const payload = prepareDisplay(geometry, ticket.intent.spec);
+        stats.displayMs = performance.now() - start;
+        return payload.ok ? { ok: true, payload, stats } : { ok: false, reason: payload.reason };
+      } catch {
+        return { ok: false, reason: 'display-preparation-failed' };
+      }
+    }
+    owner.preview = null;
     let base = null, last = null;
     const execution = { profile, evaluate(record, compact = false) {
       // Only the exact immutable starting construction may be read from
@@ -169,6 +189,9 @@ export function createPhysicalEngine() {
       owner.applied = ticket;
     } else if (result.ok && ticket.phase === 'final' && ticket.operation !== 'draft' && ticket.context !== 'candidate') {
       owner.geometry = last;
+    }
+    if (result.ok && ticket.context !== 'candidate' && last !== owner.geometry) {
+      owner.preview = last;
     }
     return project(result, ticket, stats, base);
   }

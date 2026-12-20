@@ -7,10 +7,10 @@
 
 These decisions supersede conflicting earlier guidance. The recommended
 product positions in the [physical dimensions and sizing plan](docs/STAGE_2C2B3A5_PHYSICAL_DIMENSIONS_PLAN.md)
-have been accepted. The isolated domain now covers measurement and
-[physical sizing](docs/STAGE_2C2B3A7_PHYSICAL_SIZING.md) with
-[isolated worker execution](docs/STAGE_2C2B3A8A_WORKER_EXECUTION.md).
-Production activation remains on hold.
+have been accepted. The [local integrated application](docs/STAGE_2C2B3B_PRODUCTION_INTEGRATION.md)
+uses approved Manifold growth for complete exteriors, [physical sizing](docs/STAGE_2C2B3A7_PHYSICAL_SIZING.md)
+and [worker execution](docs/STAGE_2C2B3A8A_WORKER_EXECUTION.md). The display work
+started under 3a.8b belongs to this coordinated activation.
 
 - **Overall size.** Use all valid constructed material, including the interior,
   joins and rim closures. Height runs from the lowest material plane to the
@@ -417,7 +417,14 @@ synchronous executor shares the same physical code and acceptance checks.
 Only an accepted Apply can promote a draft calculation to current. Fill
 and saved target updates can reuse an unchanged construction.
 
-Dense solves remain expensive. Review 3a.8a before preparing display
-buffers in 3a.8b. Preserve high-precision physical decisions independently
-of visual quality. End-to-end interaction, rendering and coordinated
-activation still need separate acceptance.
+The isolated worker was checkpointed at `fc2ab6e`. Dense solves remain expensive.
+
+## Stage 2C.2b.3b · Coordinated production integration
+
+[The integrated build](docs/STAGE_2C2B3B_PRODUCTION_INTEGRATION.md) uses
+Manifold 4.0.0 for directed material growth. Normal, horizontal and custom
+faces are distinct from roundness. Explicit termination metadata uses Ware v2
+with protected original files. Verified dimensions, capacity, controls and
+drawings share a physical revision. One worker prepares transferable display
+buffers with temporary preview detail and full restoration. Historical walls
+keep an explicit compatibility path. Owner acceptance remains open.

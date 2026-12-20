@@ -1,6 +1,15 @@
 import * as THREE from 'three';
 import { getTechnicalStippleScale } from './technicalStippleScale';
 
+// Object-space frequencies change on resize even when the shader and all
+// postprocessing targets remain attached to the same viewport.
+export function updateStippleScale(uniforms, { height, diameter }, dotSize) {
+  const sampling = getTechnicalStippleScale(height, diameter, dotSize);
+  uniforms.uSpacing.value = sampling.spacing;
+  uniforms.uColumns.value = Math.max(4, Math.round(Math.PI * diameter / sampling.spacing));
+  uniforms.uDotSize.value = sampling.dotSize;
+}
+
 // Surface marks on the proven opaque, unlit diagnostic path. Positions and ranks
 // belong to the object, not the screen or frame; lighting only selects marks.
 export function createTechnicalStippleMaterial({
@@ -8,16 +17,14 @@ export function createTechnicalStippleMaterial({
 }) {
   // Only the sampling scale changes. The chart, candidate seeds, normal-based
   // selection and ink output below remain the proven surface shader.
-  const sampling = getTechnicalStippleScale(height, diameter, dotSize);
-  const spacing = sampling.spacing;
+  const scale = { uSpacing: {}, uColumns: {}, uDotSize: {} };
+  updateStippleScale(scale, { height, diameter }, dotSize);
   return new THREE.ShaderMaterial({
     name: 'Technical pen-and-ink stipple',
     side: THREE.DoubleSide,
     transparent: false,
     uniforms: {
-      uSpacing: { value: spacing },
-      uColumns: { value: Math.max(4, Math.round(Math.PI * diameter / spacing)) },
-      uDotSize: { value: sampling.dotSize },
+      ...scale,
       uUniformDensity: { value: THREE.MathUtils.clamp(density / 30, 0, 1) },
       uContrast: { value: THREE.MathUtils.clamp(contrast, 0, 1) },
       uShadingStrength: { value: Math.max(0, shadingStrength) },

@@ -10,16 +10,17 @@ Read only documents relevant to the active task.
 | Document | Purpose and status |
 |---|---|
 | [Stage 2 roadmap](../WARE_STAGE_2.md) | Shared product/engineering direction, technical ownership decisions, build order and accumulated milestone notes. Future scope is not blanket authorization. |
-| [2C.2b.3a.8a isolated worker execution](STAGE_2C2B3A8A_WORKER_EXECUTION.md) | Transaction host, one replaceable worker, verification, failure handling and isolated browser results. Awaiting review before display preparation. |
+| [2C.2b.3b production integration](STAGE_2C2B3B_PRODUCTION_INTEGRATION.md) | Local integrated application, Manifold growth, physical sizing, rim settings, worker display preparation, compatibility, browser evidence and acceptance steps. |
+| [2C.2b.3a.8a isolated worker execution](STAGE_2C2B3A8A_WORKER_EXECUTION.md) | Checkpointed transaction host, replaceable worker, verification, failure handling and isolated browser results. |
 | [2C.2b.3a.7 physical sizing](STAGE_2C2B3A7_PHYSICAL_SIZING.md) | Checkpointed inverse solver, seven parameter intentions, transient locks, manual resize proposal, limits and regression evidence. |
-| [2C.2b.3a.6 physical measurements](STAGE_2C2B3A6_PHYSICAL_MEASUREMENTS.md) | Implemented isolated measurements, provenance, failure rules, generated evidence and candidate parity. Production migration remains deferred. |
+| [2C.2b.3a.6 physical measurements](STAGE_2C2B3A6_PHYSICAL_MEASUREMENTS.md) | Physical measurements, provenance, failure rules, generated evidence and candidate parity. |
 | [2C.2b.3a.5 physical dimensions and sizing](STAGE_2C2B3A5_PHYSICAL_DIMENSIONS_PLAN.md) | Accepted product positions, numerical evidence and future sizing and interaction plan. |
 | [2C.2a unified derivation](STAGE_2C2A_UNIFIED_GEOMETRY.md) | Implemented contract, provenance, stage availability, performance and production blockers. |
 | [2C.2b.1 ownership/lifecycle](STAGE_2C2B1_GEOMETRY_LIFECYCLE.md) | Approved, implemented and checkpointed ownership, invalidation, capacity/fill and retained-preview decisions. |
 
 2C.2b.2 is implemented and automated checks pass, with manual visual and gesture
 acceptance pending. See [the rendering stage report](STAGE_2C2B2_RENDERING_LIFECYCLE.md)
-and [live handover](CURRENT_STATE.md). Unified production activation is still deferred.
+and [live handover](CURRENT_STATE.md). Stage 3b activates the shared pipeline locally.
 There is no separate ADR collection: retain decisions in the applicable stage
 document rather than creating a competing architecture record.
 

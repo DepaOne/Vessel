@@ -14,8 +14,9 @@ export default function ProjectFiles({ getProject, onLoad, sessionId }) {
   const [error, setError] = useState('');
   const handleRef = useRef(null);
   const inputRef = useRef(null);
-  const protectedSourceRef = useRef(null);
+  const protectedSources = useRef([]);
   const migratedRef = useRef(false);
+  const opened = useRef(null);
   // Buttons normally serialize file operations. A pending picker or fallback
   // change can still overlap another read. Only the newest read owns adoption.
   const pendingOpen = useRef(null);
@@ -31,6 +32,10 @@ export default function ProjectFiles({ getProject, onLoad, sessionId }) {
     // Capture the vessel at the time Save was clicked.
     try {
       const project = getProject();
+      if (opened.current?.version === 1 && project.version > 1) {
+        migratedRef.current = true;
+        if (!protectedSources.current.includes(opened.current)) protectedSources.current.push(opened.current);
+      }
       const suggestedName = `${safeName(name)}${migratedRef.current ? "-ware" : ""}.json`;
       if (canChooseLocation) {
         const handle = !saveAs && !migratedRef.current && handleRef.current
@@ -39,8 +44,7 @@ export default function ProjectFiles({ getProject, onLoad, sessionId }) {
             id: 'vessel-project', suggestedName, types: fileTypes,
             ...(handleRef.current ? { startIn: handleRef.current } : {})
           });
-        const protectedSource = protectedSourceRef.current;
-        if (protectedSource) {
+        for (const protectedSource of protectedSources.current) {
           // Check before opening a writable stream. Names are a conservative fallback
           // when the browser cannot prove two handles refer to different entries.
           const same = protectedSource.handle && typeof handle.isSameEntry === 'function'
@@ -58,11 +62,12 @@ export default function ProjectFiles({ getProject, onLoad, sessionId }) {
           throw writeError;
         }
         handleRef.current = handle;
+        opened.current = { handle, name: handle.name, version: project.version };
         migratedRef.current = false;
         setName(projectName);
         setStatus(`Saved ${handle.name}`);
       } else {
-        if (protectedSourceRef.current?.name === suggestedName) throw new Error('Choose a different project name to protect the original Vessel file.');
+        if (protectedSources.current.some(source => source.name === suggestedName)) throw new Error('Choose a different project name to protect the original Vessel file.');
         const projectName = nameFromFile(suggestedName);
         const blob = new Blob([JSON.stringify({ ...project, name: projectName }, null, 2)], { type: 'application/json' });
         const url = URL.createObjectURL(blob);
@@ -110,8 +115,9 @@ export default function ProjectFiles({ getProject, onLoad, sessionId }) {
       const patch = readProject(JSON.parse(text));
       if (onLoad(patch) === false) return;
       handleRef.current = handle;
+      opened.current = { handle, name: file.name, version: patch.document.version };
       migratedRef.current = patch.requiresSaveAs;
-      protectedSourceRef.current = patch.requiresSaveAs ? { handle, name: file.name } : null;
+      protectedSources.current = patch.requiresSaveAs ? [opened.current] : [];
       setName(nameFromFile(file.name) || patch.projectName || 'Untitled vessel');
       const conflicts = Object.values(patch.document.designs).some(d => d.profile.conflict);
       setStatus(`Opened ${file.name}${conflicts ? ' — profile curves and samples differ; original outline retained.' : ''}`);

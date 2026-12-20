@@ -1,5 +1,7 @@
 import React, { useMemo } from 'react';
 import { prepareDerivedGeometry } from '../rendering/derivedGeometryAdapter';
+import { displayRings } from '../rendering/displayValidation';
+import { dimensionLabel } from '../rendering/vesselBuffers';
 import { createDefaultCupProfile } from '../utils/defaultCupProfile';
 import { getCustomProfileInterior } from '../utils/customProfileCapacity';
 import DimensionOverlay from './DimensionOverlay';
@@ -23,8 +25,15 @@ export function buildSideProfilePath(profile, centerX, bottomY, scale, closed = 
   return closed ? `${path} Z` : path;
 }
 
-function ContainerSVG({ derivedGeometry, height, diameter, strokeWidth, strokeColor, rimRadius = 0, customProfile = null, sectionKind, fillLine = null, showFillLine = false, viewportWidth, viewportHeight, showDimensions = false, zoom = 1 }) {
-  const adapted = useMemo(() => derivedGeometry === undefined ? null : prepareDerivedGeometry(derivedGeometry), [derivedGeometry]);
+function ContainerSVG({ display, derivedGeometry, height = 0, diameter = 0, strokeWidth, strokeColor, rimRadius = 0, customProfile = null, sectionKind, fillLine = null, showFillLine = false, viewportWidth, viewportHeight, showDimensions = false, zoom = 1 }) {
+  const prepared = display !== undefined;
+  const packet = display?.payload;
+  const current = !prepared || display?.freshness === 'current';
+  const adapted = useMemo(() => {
+    if (!prepared) return derivedGeometry === undefined ? null : prepareDerivedGeometry(derivedGeometry);
+    if (!packet?.ok) return { available: false };
+    return { ...packet, available: true, rings: displayRings(packet) };
+  }, [prepared, packet, derivedGeometry]);
   const physicalHeight = adapted ? adapted.measurements?.height ?? 0 : height;
   const physicalDiameter = adapted ? adapted.measurements?.diameter ?? 0 : diameter;
   const frameHeight = adapted?.available ? adapted.frame.height : height;
@@ -39,8 +48,11 @@ function ContainerSVG({ derivedGeometry, height, diameter, strokeWidth, strokeCo
   const construction = !adapted && customProfile ? getCustomProfileInterior(customProfile, height, diameter, strokeWidth, rimRadius, sectionKind) : null;
   const openExterior = adapted ? !adapted.closed : construction?.status === 'unsupported-interior';
   const profile = adapted ? (adapted.available ? adapted.points : []) : construction ? construction.latheProfile : createDefaultCupProfile(height, diameter, strokeWidth, rimRadius).points;
-  const rightPath = buildSideProfilePath(profile, centerX, bottomY, scale, !openExterior);
-  const visibleFillLine = adapted?.ordered ? null : adapted ? (adapted.available ? adapted.fillLine ?? fillLine : null) : fillLine;
+  const rightPath = adapted?.rings
+    ? adapted.rings.map(ring => buildSideProfilePath(ring, centerX, bottomY, scale, !openExterior)).join(' ')
+    : buildSideProfilePath(profile, centerX, bottomY, scale, !openExterior);
+  const visibleFillLine = !current || adapted?.ordered ? null :
+    prepared ? adapted.fillLine : adapted ? (adapted.available ? adapted.fillLine ?? fillLine : null) : fillLine;
   const fillRadius = visibleFillLine?.radius || 0;
 
   const leftEdge = centerX - physicalDiameter * scale / 2;
@@ -73,7 +85,8 @@ function ContainerSVG({ derivedGeometry, height, diameter, strokeWidth, strokeCo
         role="img"
         aria-label="Side profile of vessel"
       >
-        <g fill={openExterior ? "none" : strokeColor} stroke={openExterior ? strokeColor : "none"} strokeWidth={1}>
+        <g fill={openExterior ? "none" : strokeColor} stroke={openExterior ? strokeColor : "none"} strokeWidth={1}
+          fillRule={adapted?.rings?.length > 1 ? 'evenodd' : undefined}>
           <path d={rightPath} />
           <path d={rightPath} transform={`translate(${centerX * 2} 0) scale(-1 1)`} />
         </g>
@@ -92,7 +105,8 @@ function ContainerSVG({ derivedGeometry, height, diameter, strokeWidth, strokeCo
         )}
 
       </svg>
-      <DimensionOverlay height={physicalHeight} diameter={physicalDiameter} visible={showDimensions && (!adapted || !!adapted.measurements)} layout={dimensionLayout} />
+      <DimensionOverlay height={physicalHeight} diameter={physicalDiameter} visible={current && showDimensions && (!adapted || !!adapted.measurements)}
+        label={prepared ? dimensionLabel(adapted.measurements?.basis) : ''} layout={dimensionLayout} />
     </>
   );
 }

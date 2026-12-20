@@ -5,6 +5,7 @@ import { measureErrors, positive, storable } from './sizingVerification';
 const proportions = 'preserveProfileProportions';
 const fields = {
   height: 'height', diameter: 'diameter', wallThickness: 'thickness',
+  rimMode: 'rimMode', rimAngle: 'rimAngle',
   rimRadius: 'rimRadius', fillPercentage: 'fillLevel', targetUsableVolume: 'workingMl'
 };
 
@@ -28,7 +29,8 @@ export function planPhysicalEdit(design, intention, lock = null) {
   if (!design?.id || !design.dimensions || !design.profile || typeof parameter !== 'string' ||
       intention?.designId !== design.id || intention.type !== 'set-parameter' ||
       (lock !== null && !positive(lock)) ||
-      (toggle ? typeof value !== 'boolean' :
+      (toggle ? typeof value !== 'boolean' : parameter === 'rimMode' ?
+        !['normal', 'horizontal', 'custom'].includes(value) :
         !Object.prototype.hasOwnProperty.call(fields, parameter) || !Number.isFinite(value))) {
     return { reason: 'invalid-intention' };
   }

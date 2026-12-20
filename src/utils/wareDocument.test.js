@@ -1,7 +1,7 @@
 import defaultProject from '../testFixtures/step0/default.json';
 import editableProject from '../testFixtures/step0/editable.json';
 import legacyProject from '../testFixtures/step0/legacy.json';
-import { readProject, updateDocument, documentToState, validateDocument } from './wareDocument';
+import { readProject, updateDocument, documentToState, validateDocument, versionDocument } from './wareDocument';
 import { deserializeProject } from './saveLoad';
 import { sampleEditorProfile } from './editableProfile';
 const copy = x => JSON.parse(JSON.stringify(x));
@@ -13,7 +13,8 @@ test.each([defaultProject, editableProject, legacyProject])('$name migrates with
   expect(loaded.document.type).toBe('ware-project');
   expect(loaded.customProfile).toEqual(expected.customProfile);
   for (const key of ['height','diameter','thickness','rimRadius','volume','fillLevel']) expect(loaded[key]).toBe(expected[key]);
-  if(expected.editableProfile) expected.editableProfile.anchors.forEach((a,i) => expect(loaded.editableProfile.anchors[i]).toEqual(expect.objectContaining(a)));
+  const anchors = expected.editableProfile?.anchors ?? [];
+  anchors.forEach((a,i) => expect(loaded.editableProfile.anchors[i]).toEqual(expect.objectContaining(a)));
   const reopened = readProject(copy(loaded.document));
   expect(reopened.requiresSaveAs).toBe(false);
   expect(reopened.document).toEqual(loaded.document);
@@ -64,7 +65,7 @@ test('multiple designs and placements survive editing the active design', () => 
 });
 
 test.each([
-  ['future version', d => { d.version=2; }],
+  ['future version', d => { d.version=3; }],
   ['unknown field', d => { d.mesh={}; }],
   ['units', d => { d.units.length='in'; }],
   ['negative height', d => { design(d).dimensions.height=-1; }],
@@ -123,4 +124,53 @@ test('a Ware file cannot conceal disagreeing source representations', () => {
   const doc=readProject(editableProject).document;
   design(doc).profile.legacySamples[5].x += 10;
   expect(()=>readProject(doc)).toThrow('conflict diagnostic');
+});
+
+test.each([
+  { rimMode: 'normal' }, { rimMode: 'horizontal', rimAngle: 35.1234567890123 },
+  { rimMode: 'custom', rimAngle: -70 }, { rimAngle: 70 }
+])('explicit termination upgrades only the copy and round-trips %o', fields => {
+  const state = { ...readProject(defaultProject), customProfile: [{ x: 0, y: 0 }, { x: 40, y: 0 }, { x: 40, y: 90 }],
+    sectionKind: 'complete-exterior', rimRadius: 1.5 };
+  const old = updateDocument(null, state);
+  const untouched = copy(old);
+  expect(old.version).toBe(1);
+  expect(versionDocument(old)).toBe(old);
+  expect(updateDocument(old, state)).toEqual(old);
+  const doc = updateDocument(old, { ...state, ...fields });
+  expect(doc.version).toBe(2);
+  expect(old).toEqual(untouched);
+  expect(design(doc)).toEqual({ ...design(old), dimensions: { ...design(old).dimensions, ...fields } });
+  const opened = readProject(copy(doc));
+  expect(opened).toMatchObject({ requiresSaveAs: false, rimRadius: 1.5, ...fields });
+  expect(updateDocument(doc, opened)).toEqual(doc);
+  expect(design(updateDocument(doc, { ...state, height: 110 })).dimensions).toMatchObject(fields);
+  const wrong = { ...doc, version: 1 };
+  expect(() => readProject(wrong)).toThrow('Ware v2');
+  expect(versionDocument(wrong)).toEqual(doc);
+  expect(wrong.version).toBe(1);
+});
+
+test.each([
+  { rimMode: 'cap' }, { rimMode: null }, { rimAngle: '15' }, { rimAngle: null },
+  { rimAngle: -70.001 }, { rimAngle: 70.001 }, { rimAngle: Infinity }
+])('Ware v2 rejects malformed termination %o', fields => {
+  const doc = { ...readProject(defaultProject).document, version: 2 };
+  Object.assign(design(doc).dimensions, fields);
+  expect(() => readProject(doc)).toThrow('rim termination');
+});
+
+test('v2 termination on an inactive design survives an unrelated edit and legacy migration remains explicit', () => {
+  const loaded = readProject(editableProject);
+  const doc = copy(loaded.document);
+  const second = { ...copy(design(doc)), id: 'inactive' };
+  Object.assign(second.dimensions, { rimMode: 'custom', rimAngle: -47.15 });
+  doc.designs.inactive = second;
+  const upgraded = versionDocument(doc);
+  const saved = updateDocument(upgraded, { ...documentToState(upgraded), thickness: 3 });
+  expect(saved.version).toBe(2);
+  expect(readProject(copy(saved)).document.designs.inactive).toEqual(second);
+  expect(design(saved).profile).toEqual(design(loaded.document).profile);
+  expect(saved.migration).toEqual(loaded.document.migration);
+  expect(design(saved).dimensions).not.toHaveProperty('rimMode');
 });

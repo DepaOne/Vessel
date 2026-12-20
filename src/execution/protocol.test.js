@@ -35,6 +35,22 @@ test.each([
   expect(Object.isFrozen(reply.result.patch.dimensions)).toBe(true);
 });
 
+test.each([active(defaultFile), active(legacy)])('historical measurements agree with the submitted Fill %#', design => {
+  const { job, reply } = run(design);
+  reply.result.measurements.generated.historicalWorkingMl += 1;
+  expect(validateReply(job, reply)).toBe(false);
+});
+
+test('a reply cannot add a rim mode to an unrelated edit or supply a historical fallback', () => {
+  const { job, reply } = run(flare, { operation: 'solve', intent: { height: 100 } });
+  const altered = clone(reply);
+  altered.result.patch.dimensions.rimMode = 'horizontal';
+  altered.result.measurements.construction.rimMode = 'horizontal';
+  expect(validateReply(job, altered)).toBe(false);
+  reply.result.measurements.generated = { historicalBrimMl: 50, historicalWorkingMl: 45 };
+  expect(validateReply(job, reply)).toBe(false);
+});
+
 test('every identity field and each policy component binds a single request', () => {
   const { job, reply } = run(flare, { operation: 'solve', intent: { height: 100 } });
   expect(validateJob(job)).toBe(true);

@@ -1,6 +1,9 @@
 import React from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
 import App from './App';
+import { installTestGrowth } from './testFixtures/installTestGrowth';
+
+beforeAll(async () => { await installTestGrowth(); });
 
 jest.mock('./components/Cylinder', () => () => null);
 jest.mock('./components/ContainerSVG', () => () => null);
@@ -15,14 +18,19 @@ jest.mock('./components/SVGImporter', () => {
 });
 jest.mock('./components/ProfileEditor', () => {
   const React = require('react');
-  return function MockProfileEditor({ onApply }) {
+  return function MockProfileEditor({ onApply, onChange }) {
     return React.createElement('button', {
-      onClick: () => onApply('M0 0 L20 50 L10 100')
+      onClick: () => {
+        const anchors = [{ x: 0, y: 100 }, { x: 20, y: 50 }, { x: 10, y: 0 }];
+        const model = { anchors, mirror: true, lockRight: true, sectionKind: 'complete-exterior' };
+        onChange(model, anchors.map(({ x, y }) => ({ x, y: 100 - y })), true);
+        onApply('M0 100 L20 50 L10 0', model);
+      }
     }, 'Apply test profile');
   };
 });
 
-const getNumberInput = label => screen.getByText(label).parentElement.querySelector('input[type="number"]');
+const getNumberInput = label => screen.getByRole('spinbutton', { name: label });
 
 test('shows technical stipple controls only in Technical mode', () => {
   render(<App />);
@@ -53,7 +61,7 @@ test('links imported profile dimensions while preserving proportions by default'
 
   fireEvent.click(screen.getByText('Import test profile'));
   expect(getNumberInput('Overall height (mm)')).not.toBeDisabled();
-  expect(getNumberInput('Usable volume (mL)')).not.toBeDisabled();
+  expect(getNumberInput('Volume (mL)')).not.toBeDisabled();
   expect(getNumberInput('Thickness (mm)')).not.toBeDisabled();
 
   fireEvent.change(getNumberInput('Overall height (mm)'), { target: { value: '200' } });
@@ -133,22 +141,22 @@ test('sizes custom profiles for usable volume and preserves it when thickness ch
   render(<App />);
 
   fireEvent.click(screen.getByText('Import test profile'));
-  fireEvent.change(getNumberInput('Usable volume (mL)'), { target: { value: '400' } });
-  fireEvent.blur(getNumberInput('Usable volume (mL)'));
-  expect(getNumberInput('Usable volume (mL)')).toHaveValue(400);
+  fireEvent.change(getNumberInput('Volume (mL)'), { target: { value: '400' } });
+  fireEvent.blur(getNumberInput('Volume (mL)'));
+  expect(getNumberInput('Volume (mL)')).toHaveValue(400);
 
   fireEvent.change(getNumberInput('Thickness (mm)'), { target: { value: '2' } });
   fireEvent.blur(getNumberInput('Thickness (mm)'));
-  expect(getNumberInput('Usable volume (mL)')).toHaveValue(400);
+  expect(getNumberInput('Volume (mL)')).toHaveValue(400);
   expect(screen.getByText(/At 90% fill:/).textContent).toMatch(/400\./);
 
   fireEvent.change(getNumberInput('Rim roundness (mm)'), { target: { value: '4' } });
   fireEvent.blur(getNumberInput('Rim roundness (mm)'));
-  expect(getNumberInput('Usable volume (mL)')).toHaveValue(400);
+  expect(getNumberInput('Volume (mL)')).toHaveValue(400);
   expect(screen.getByText(/At 90% fill:/).textContent).toMatch(/400\./);
 
   fireEvent.change(getNumberInput('Fill level (%)'), { target: { value: '80' } });
   fireEvent.blur(getNumberInput('Fill level (%)'));
-  expect(getNumberInput('Usable volume (mL)')).toHaveValue(400);
+  expect(getNumberInput('Volume (mL)')).toHaveValue(400);
   expect(screen.getByText(/At 80% fill:/).textContent).toMatch(/400\./);
 });

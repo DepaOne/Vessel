@@ -145,7 +145,8 @@ body {
 
 /* Number input */
 .slider-with-input input[type="number"] {
-  width: 48px;
+  width: 86px;
+  font-variant-numeric: tabular-nums;
   padding: 5px;
   border: 0px solid var(--input-border);
   background-color: var(--input-bg);
@@ -162,6 +163,19 @@ body {
 
 .slider-with-input input[type="range"]:focus {
   background: var(--slider-track-focus);
+}
+
+.slider-with-input input[type="range"]:disabled {
+  opacity: 0.35;
+}
+
+/* An unavailable measurement has no value to mark on the track. */
+.slider-with-input input[type="range"]:disabled::-webkit-slider-thumb {
+  visibility: hidden;
+}
+
+.slider-with-input input[type="range"]:disabled::-moz-range-thumb {
+  visibility: hidden;
 }
 
 .slider-with-input input[type="number"]:hover {
@@ -295,6 +309,21 @@ switch input:focus {
 .control-group input[type="range"] {
   width: 100%;
   margin-top: 5px;
+}
+
+.control-group select {
+  width: 100%;
+  padding: 6px;
+  font: inherit;
+  color: var(--text);
+  background: var(--input-bg);
+  border: 1px solid var(--panel-border);
+}
+
+.inspector-view [role="alert"] {
+  margin-bottom: 0;
+  border-left: 2px solid var(--text);
+  padding-left: 8px;
 }
 
 /* Inspector hierarchy */
@@ -513,6 +542,15 @@ switch input:focus {
   background: var(--btn-primary-bg);
   color: var(--btn-primary-text);
   border-color: var(--btn-primary-bg);
+}
+
+.controls .edit-profile-button:hover {
+  background: var(--btn-primary-bg-hover);
+}
+
+.inspector-section button:disabled {
+  opacity: 0.5;
+  cursor: default;
 }
 
 .project-files {

@@ -1,6 +1,6 @@
 import { MAX_PROFILE_SOURCE_POINTS } from '../utils/profileLimits';
 import { normalizeExterior, validateExterior } from '../utils/orderedExternalProfile';
-import React, { useState, useRef, useLayoutEffect } from 'react';
+import React, { useState, useRef, useLayoutEffect, useMemo } from 'react';
 import { sampleOrderedSvgPath } from '../utils/orderedSvgProfile';
 
 function discardRead(pending) {
@@ -9,12 +9,37 @@ function discardRead(pending) {
     reader?.abort?.();
 }
 
-const SVGImporter = ({ onProfileImported, revision, editing }) => {
+function coordinate(token) {
+    const number = Number(token);
+    if (!Number.isFinite(number) || !/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(token.trim())) {
+        throw new Error('Invalid SVG coordinate. Use numeric coordinates in a single coordinate system.');
+    }
+    return number;
+}
+
+const SVGImporter = ({ onProfileImported, revision, editing, acceptedProfile, importing, importFailure }) => {
     const [importError, setImportError] = useState('');
-    const [svgContent, setSvgContent] = useState('');
-    const [rawPoints, setRawPoints] = useState([]);
-    const [normalizedPoints, setNormalizedPoints] = useState([]);
+    const [submission, setSubmission] = useState(null);
     const fileInputRef = useRef(null);
+
+    // Enqueueing a candidate does not imply it was accepted. A no-op may
+    // retain its revision. A changed success advances it by exactly one.
+    const matches = useMemo(() => {
+        if (!submission) return false;
+        if (acceptedProfile === undefined) return true; // standalone synchronous consumer
+        const { points } = submission;
+        return acceptedProfile?.kind === 'sampled' && acceptedProfile.sectionKind === 'complete-exterior' &&
+            acceptedProfile.points.length === points.length &&
+            points.every((p, i) => p.x === acceptedProfile.points[i].x && p.y === acceptedProfile.points[i].y);
+    }, [submission, acceptedProfile]);
+    const awaiting = submission && !editing && revision === submission.revision && importing;
+    const accepted = matches && !editing && !awaiting && !importFailure &&
+        (revision === submission.revision || revision === submission.revision + 1);
+    useLayoutEffect(() => {
+        if (submission && (editing || (!awaiting && (importFailure || (revision !== submission.revision && !accepted))))) {
+            setSubmission(null);
+        }
+    }, [submission, editing, awaiting, importFailure, revision, accepted]);
 
     const pendingReader = useRef(null);
     const importProfile = useRef(onProfileImported);
@@ -25,7 +50,11 @@ const SVGImporter = ({ onProfileImported, revision, editing }) => {
     const handleFileUpload = (event) => {
         const file = event.target.files[0];
         event.target.value = '';
-        if (file) discardRead(pendingReader);
+        if (file) {
+            discardRead(pendingReader);
+            setSubmission(null);
+            setImportError('');
+        }
         if (file && file.type === 'image/svg+xml') {
             const reader = new FileReader();
             pendingReader.current = reader;
@@ -85,7 +114,6 @@ const SVGImporter = ({ onProfileImported, revision, editing }) => {
             if (points.length === 0) {
                 const polylines = svgDoc.querySelectorAll('polyline');
                 if (polylines.length > 0) {
-                    console.log('Found polyline elements:', polylines.length);
                     const pointsAttr = polylines[0].getAttribute('points');
                     points = polylineToPoints(pointsAttr);
                 }
@@ -95,7 +123,6 @@ const SVGImporter = ({ onProfileImported, revision, editing }) => {
             if (points.length === 0) {
                 const polygons = svgDoc.querySelectorAll('polygon');
                 if (polygons.length > 0) {
-                    console.log('Found polygon elements:', polygons.length);
                     const pointsAttr = polygons[0].getAttribute('points');
                     points = polylineToPoints(pointsAttr);
                 }
@@ -105,7 +132,6 @@ const SVGImporter = ({ onProfileImported, revision, editing }) => {
             if (points.length === 0) {
                 const lines = svgDoc.querySelectorAll('line');
                 if (lines.length > 0) {
-                    console.log('Found line elements:', lines.length);
                     points = linesToPoints(lines);
                 }
             }
@@ -114,7 +140,6 @@ const SVGImporter = ({ onProfileImported, revision, editing }) => {
             if (points.length === 0) {
                 const rects = svgDoc.querySelectorAll('rect');
                 if (rects.length > 0) {
-                    console.log('Found rect elements:', rects.length);
                     points = rectToPoints(rects[0]);
                 }
             }
@@ -123,34 +148,29 @@ const SVGImporter = ({ onProfileImported, revision, editing }) => {
             if (points && points.length > 0) {
                 // SVG is explicitly y-down; the initial endpoint defines the axis.
                 // Keep every sampled point in traversal order (no simplification).
+                const raw = points;
                 points = normalizeExterior(points, 'svg', points[0].x);
                 if (points.length > MAX_PROFILE_SOURCE_POINTS) throw new Error('Imported profiles support up to 10,000 sampled points. No points have been removed.');
                 const validation = validateExterior(points);
                 if (!validation.valid) throw new Error(`Invalid exterior: ${validation.reason}`);
                 if (importProfile.current(points, { sectionKind:'complete-exterior' }) === false) return;
                 setImportError('');
-                setSvgContent(svgText);
-
-                // Update outputs
-                setRawPoints(points);
-                setNormalizedPoints(points);
+                setSubmission({ points, raw, revision });
             }
         } catch (error) {
             setImportError(error.message);
-            console.error('Error parsing SVG:', error);
         }
     };
 
     const polylineToPoints = (pointsAttr) => {
         if (!pointsAttr) return [];
 
-        const coords = pointsAttr.trim().split(/[\s,]+/).map(v => parseFloat(v));
+        const coords = pointsAttr.trim().split(/\s*,\s*|\s+/).map(coordinate);
+        if (coords.length % 2) throw new Error('SVG points require complete x and y pairs.');
         const points = [];
 
         for (let i = 0; i < coords.length; i += 2) {
-            if (i + 1 < coords.length) {
-                points.push({ x: coords[i], y: coords[i + 1] });
-            }
+            points.push({ x: coords[i], y: coords[i + 1] });
         }
 
         return points;
@@ -160,12 +180,10 @@ const SVGImporter = ({ onProfileImported, revision, editing }) => {
         const points = [];
 
         Array.from(lines).forEach(line => {
-            const x1 = parseFloat(line.getAttribute('x1') || 0);
-            const y1 = parseFloat(line.getAttribute('y1') || 0);
-            const x2 = parseFloat(line.getAttribute('x2') || 0);
-            const y2 = parseFloat(line.getAttribute('y2') || 0);
-
-            points.push({ x: x1, y: y1 });
+            const [x1, y1, x2, y2] = ['x1', 'y1', 'x2', 'y2'].map(key => coordinate(line.getAttribute(key) ?? '0'));
+            const last = points[points.length - 1];
+            if (last && (last.x !== x1 || last.y !== y1)) throw new Error('SVG lines must form one connected path in order.');
+            if (!last) points.push({ x: x1, y: y1 });
             points.push({ x: x2, y: y2 });
         });
 
@@ -204,20 +222,21 @@ const SVGImporter = ({ onProfileImported, revision, editing }) => {
             >
                 Import SVG Profile
             </button>
-            {svgContent && (
+            {awaiting && <div className="control-note" role="status">Checking imported profile…</div>}
+            {accepted && (
                 <div className="control-note" role="status">
                     SVG imported successfully
                 </div>
             )}
-            {rawPoints.length > 0 && (
+            {accepted && (
                 <div className="import-point-data">
                     <details>
                         <summary>Show Point Data</summary>
                         <div>
                             <strong>Raw Points:</strong>
-                            <pre>{JSON.stringify(rawPoints, null, 2)}</pre>
+                            <pre>{JSON.stringify(submission.raw, null, 2)}</pre>
                             <strong>Normalized Points:</strong>
-                            <pre>{JSON.stringify(normalizedPoints, null, 2)}</pre>
+                            <pre>{JSON.stringify(submission.points, null, 2)}</pre>
                         </div>
                     </details>
                 </div>
