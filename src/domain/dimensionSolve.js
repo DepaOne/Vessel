@@ -11,7 +11,7 @@ const goals = [...axes, 'workingMl', 'brimMl'];
 const edits = ['thickness', 'rimRadius', 'fillLevel'];
 const proportion = 'preserveProfileProportions';
 
-function constraintsFor(request, fixed, m) {
+export function constraintsFor(request, fixed, m) {
   const { height, diameter, fillLevel } = fixed.dimensions;
   const c = Object.fromEntries(goals.filter(key => key in request).map(key => [key, request[key]]));
   const preserve = request[proportion] ?? fixed.preferences?.[proportion];
@@ -42,17 +42,22 @@ function alreadySatisfied(m, c) {
 // Validated Ware design in, independent prospective design out. An explicit
 // construction edit without a goal holds h,d and permits exterior-only repair.
 // An explicit P request alone restores authored proportions at measured H.
-export function solvePhysicalSize(design, request, options = {}) {
-  return runSizing(design, request, options, false);
+export function solvePhysicalSize(design, request, options = {}, execution) {
+  return runSizing(design, request, options, false, execution);
 }
 
 // Lock-only edits need the same source and availability checks but no solve.
-export function verifyCurrentSize(design, options = {}) {
-  return runSizing(design, {}, options, true);
+export function verifyCurrentSize(design, options = {}, execution) {
+  return runSizing(design, {}, options, true, execution);
 }
 
-function runSizing(design, request, options, verifyOnly) {
-  const base = immutableGeometrySnapshot(design);
+function runSizing(design, request, options, verifyOnly, execution) {
+  // The execution owner supplies its exact validated immutable profile.
+  // Never take execution data from a request or its geometry options.
+  const prepared = execution && execution.profile === design?.profile;
+  const base = prepared
+    ? Object.freeze({ ...immutableGeometrySnapshot({ ...design, profile: null }), profile: execution.profile })
+    : immutableGeometrySnapshot(design);
   const intent = immutableGeometrySnapshot(request);
   const { maxEvaluations = MAX_EVALUATIONS, geometryOptions = {} } = options ?? {};
   let evaluations = 0, method = null, last = null, constraints = {}, lastSupported = null;
@@ -65,7 +70,7 @@ function runSizing(design, request, options, verifyOnly) {
     ...(reason && lastSupported && lastSupported !== last &&
       { lastSupportedResiduals: measureErrors(lastSupported, constraints) })
   });
-  if (!validSource(base)) return finish('invalid-source', 'input');
+  if (!prepared && !validSource(base)) return finish('invalid-source', 'input');
   if (!validDimensions(base.dimensions) ||
       (base.preferences?.[proportion] !== undefined && typeof base.preferences[proportion] !== 'boolean') ||
       !intent || typeof intent !== 'object' || Array.isArray(intent) ||
@@ -86,7 +91,7 @@ function runSizing(design, request, options, verifyOnly) {
   const settings = immutableGeometrySnapshot(geometryOptions);
   const full = record => {
     evaluations++;
-    const result = deriveDesignGeometry(record, settings);
+    const result = prepared ? execution.evaluate(record) : deriveDesignGeometry(record, settings);
     last = result.physicalMeasurements;
     return result;
   };
@@ -105,7 +110,9 @@ function runSizing(design, request, options, verifyOnly) {
     }
     const changed = Object.keys(patch).some(key => patch[key] !== base.dimensions[key]);
     if (changed || !alreadySatisfied(last, c)) {
-      const compact = createTrialDerivation(fixed, settings);
+      const compact = prepared
+        ? size => execution.evaluate({ ...fixed, dimensions: { ...dimensions, ...size } }, true)
+        : createTrialDerivation(fixed, settings);
       const outcome = findSize(geometry, c, proposed => {
         if (evaluations >= maxEvaluations - 1) return null;
         evaluations++;

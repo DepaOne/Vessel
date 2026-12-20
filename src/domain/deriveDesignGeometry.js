@@ -9,7 +9,7 @@ import { getRevolvedProfileVolumeMl } from '../utils/revolvedProfileVolume';
 import { validateEditorModel } from '../utils/editableProfile';
 import { getFilledVolumeMl } from '../utils/vesselCapacity';
 import { profileBounds } from './measurementExtrema';
-import { measurePhysicalGeometry } from './physicalMeasurements';
+import { measurePhysicalGeometry, measurementsAtFill } from './physicalMeasurements';
 
 const pending = () => ({ status: 'not-evaluated', reason: 'upstream-stage-unavailable' });
 const validPoints = (points, minimum) => Array.isArray(points) && points.length >= minimum &&
@@ -49,6 +49,34 @@ function prepareOrderedSource(profile) {
 /** Derive geometry from a Ware design without mutating or persisting source data. */
 export function deriveDesignGeometry(design, options = {}) {
     return derive(design, options, {});
+}
+
+// This owner holds a validated immutable unscaled source. Candidate trials
+// share sampling and provenance only. Every new size still runs all stages.
+export function prepareDesignDerivation(profile) {
+    const source = {};
+    if (profile.sectionKind === 'complete-exterior') {
+        const prepared = prepareOrderedSource(profile);
+        if (!prepared.error) Object.assign(source, prepared);
+    } else if (profile.kind !== 'default') {
+        source.points = getDesignProfilePoints(profile);
+        source.bounds = profileBounds(source.points);
+    }
+    return (design, options, compact = false) => {
+        if (design.profile !== profile) throw new Error('Mismatched prepared source');
+        return derive(design, options, source, compact);
+    };
+}
+
+const historicalUsable = (brim, fill) => Number.isFinite(fill) && fill >= 1 && fill <= 100
+    ? getFilledVolumeMl(brim, fill) : null;
+
+export function geometryAtFill(result, fillLevel) {
+    if (result.physicalMeasurements.capacity.fillLevel === fillLevel) return result;
+    const capacity = result.capacity.status === 'legacy'
+        ? Object.freeze({ ...result.capacity, usableMl: historicalUsable(result.capacity.brimMl, fillLevel) })
+        : result.capacity;
+    return Object.freeze({ ...result, capacity, physicalMeasurements: measurementsAtFill(result, fillLevel) });
 }
 
 // A solver owns a frozen base and options for one search. Only unscaled
@@ -130,8 +158,7 @@ function construct(design, options, source) {
         result.material = { status: 'legacy', profile: profile.kind === 'default' ? legacy.points : legacy.latheProfile };
         result.cavity = { status: 'legacy', profile: inner };
         const brimMl = getRevolvedProfileVolumeMl(inner);
-        const usableMl = Number.isFinite(dimensions.fillLevel) && dimensions.fillLevel >= 1 && dimensions.fillLevel <= 100
-            ? getFilledVolumeMl(brimMl, dimensions.fillLevel) : null;
+        const usableMl = historicalUsable(brimMl, dimensions.fillLevel);
         result.capacity = Number.isFinite(brimMl) && brimMl >= 0
             ? { status: 'legacy', brimMl, usableMl }
             : { status: 'unavailable', reason: 'non-finite-legacy-capacity', brimMl: null, usableMl: null };

@@ -3,8 +3,9 @@ import { isWareIdentifier, validateParameters, validateSource } from '../utils/w
 
 export const positive = n => Number.isFinite(n) && n > 0;
 export const storable = n => Number.isFinite(n) && n >= 0.001;
-export const lengthTolerance = target => Math.min(1e-6, 1e-7 * target);
-export const internalTolerance = target => Math.min(1e-9, lengthTolerance(target) / 10);
+export const LENGTH_POLICY = Object.freeze({ absoluteMm: 1e-6, relative: 1e-7, internalMm: 1e-9, margin: 10 });
+export const lengthTolerance = target => Math.min(LENGTH_POLICY.absoluteMm, LENGTH_POLICY.relative * target);
+export const internalTolerance = target => Math.min(LENGTH_POLICY.internalMm, lengthTolerance(target) / LENGTH_POLICY.margin);
 
 export function validSource(design) {
   if (!isWareIdentifier(design?.id)) return false;
@@ -46,7 +47,7 @@ export function measureErrors(m, constraints) {
     const { height, diameter } = m.construction;
     const k = constraints.aspect ?? constraints.scaleRatio;
     errors.aspect = error(diameter, k * height, lengthTolerance(diameter));
-    errors.ratio = error(diameter / height, k, k * 1e-7);
+    errors.ratio = error(diameter / height, k, k * LENGTH_POLICY.relative);
   }
   return errors;
 }

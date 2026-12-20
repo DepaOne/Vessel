@@ -147,6 +147,18 @@ function measureCapacity(capacity, spill, fillLevel) {
     workingAvailable: workingMl !== null, workingReason: failure?.reason ?? (workingMl === null ? 'invalid-fill' : null) };
 }
 
+// Fill is a readout of a measured brim. Preserve the original immutable
+// geometry, including any explicitly requested physical sublevel query.
+export function measurementsAtFill(result, fillLevel) {
+  const previous = result.physicalMeasurements;
+  const generated = previous.generated;
+  return freeze({
+    ...previous,
+    generated: generated && { ...generated, historicalWorkingMl: workingMlAtFill(generated.historicalBrimMl, fillLevel) },
+    capacity: measureCapacity(result.capacity, previous.spill, fillLevel)
+  });
+}
+
 // A full result keeps the supporting features. A compact trial keeps just
 // their indices and measurements and has no references into the trial graph.
 export function measurePhysicalGeometry(result, design, sourceBounds, options, compact = false) {

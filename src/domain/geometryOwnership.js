@@ -1,4 +1,4 @@
-import { createTrialDerivation, deriveDesignGeometry } from './deriveDesignGeometry';
+import { createTrialDerivation, deriveDesignGeometry, geometryAtFill } from './deriveDesignGeometry';
 import { selectDrawableGeometry, selectGeometryMeasurements, selectPhysicalMeasurements, selectWorkingVolume } from './geometrySelectors';
 
 // Copy/freeze only plain domain data. Never freeze caller-owned document objects.
@@ -16,6 +16,7 @@ function freezeResult(value, seen = new Set()) {
 export function equalSnapshot(a, b) {
   if (Object.is(a, b)) return true;
   if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false;
+  if (Array.isArray(a) !== Array.isArray(b) || (Array.isArray(a) && a.length !== b.length)) return false;
   const keys = Object.keys(a);
   return keys.length === Object.keys(b).length && keys.every(key => Object.prototype.hasOwnProperty.call(b, key) && equalSnapshot(a[key], b[key]));
 }
@@ -23,7 +24,7 @@ function geometryInputs(design, options) {
   const p = design.profile, d = design.dimensions;
   return { profile: p && { kind: p.kind, sectionKind: p.sectionKind, points: p.points, legacySamples: p.legacySamples,
     editor: p.editor && { anchors: p.editor.anchors, segments: p.editor.segments } },
-  dimensions: d && { height: d.height, diameter: d.diameter, thickness: d.thickness, rimRadius: d.rimRadius, fillLevel: d.fillLevel }, options };
+  dimensions: d && { height: d.height, diameter: d.diameter, thickness: d.thickness, rimRadius: d.rimRadius }, options };
 }
 
 /** One bounded, lazy cache per context. Publication never derives geometry.
@@ -55,6 +56,7 @@ export function createGeometryOwner(context, derive = deriveDesignGeometry) {
       if (!snapshot) return null;
       if (evaluation) return evaluation;
       if (!cached) cached = freezeResult(derive(snapshot.design, snapshot.options));
+      else cached = geometryAtFill(cached, snapshot.design.dimensions?.fillLevel);
       const drawable = selectDrawableGeometry(cached);
       // All points and edges belong to the already deep-frozen geometry.
       // The selector can supply a fresh framing box for an open exterior.

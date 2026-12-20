@@ -20,27 +20,42 @@ function accepted(result, lockedWorkingMl) {
     lockedWorkingMl, brimMl, exteriorOnly: !result.measurements.material.available };
 }
 
-// Lock state is transient and supplied by the caller, never inferred from
-// volumeMode, preferences or the last saved request.
-export function editPhysicalDesign(design, intention, options = {}) {
-  const { lockedWorkingMl: lock = null } = options ?? {};
+// The execution owner and the accepting host share this exact mapping.
+// A null request means that only the unchanged size needs verification.
+export function planPhysicalEdit(design, intention, lock = null) {
   const { parameter, value } = intention ?? {};
   const toggle = parameter === 'lockVolume' || parameter === proportions;
-  if (!design?.id || !design.dimensions || !design.profile || !options || typeof parameter !== 'string' ||
+  if (!design?.id || !design.dimensions || !design.profile || typeof parameter !== 'string' ||
       intention?.designId !== design.id || intention.type !== 'set-parameter' ||
       (lock !== null && !positive(lock)) ||
       (toggle ? typeof value !== 'boolean' :
         !Object.prototype.hasOwnProperty.call(fields, parameter) || !Number.isFinite(value))) {
-    return refused('invalid-intention', lock);
+    return { reason: 'invalid-intention' };
   }
   const volumeEdit = parameter === 'targetUsableVolume';
-  if (volumeEdit && !storable(value)) return refused('invalid-parameter-value', lock);
+  if (volumeEdit && !storable(value)) return { reason: 'invalid-parameter-value' };
   const base = parameter === proportions ?
     { ...design, preferences: { ...design.preferences, [proportions]: value } } :
     volumeEdit ? { ...design, dimensions: { ...design.dimensions, volume: value } } : design;
 
   if (parameter === 'lockVolume' || (parameter === proportions && (!value || design.profile.kind === 'default'))) {
-    const result = verifyCurrentSize(base, options);
+    return { base, request: null };
+  }
+  const request = parameter === proportions ? { [proportions]: true } : { [fields[parameter]]: value };
+  if (lock !== null && !volumeEdit) request.workingMl = lock;
+  return { base, request };
+}
+
+// Lock state is transient and supplied by the caller, never inferred from
+// volumeMode, preferences or the last saved request.
+export function editPhysicalDesign(design, intention, options = {}, execution) {
+  const { lockedWorkingMl: lock = null } = options ?? {};
+  if (!options) return refused('invalid-intention', lock);
+  const { base, request, reason } = planPhysicalEdit(design, intention, lock);
+  if (reason) return refused(reason, lock);
+  const { parameter, value } = intention;
+  if (request === null) {
+    const result = verifyCurrentSize(base, options, execution);
     if (!result.ok) return refused(result.reason, lock, result);
     const achieved = result.measurements.capacity.workingMl;
     const next = parameter === proportions ? lock : value ? lock ?? achieved : null;
@@ -55,22 +70,18 @@ export function editPhysicalDesign(design, intention, options = {}) {
     return accepted(result, next);
   }
 
-  const request = parameter === proportions ? { [proportions]: true } : { [fields[parameter]]: value };
-  if (lock !== null && !volumeEdit) request.workingMl = lock;
-  const result = solvePhysicalSize(base, request, options);
+  const result = solvePhysicalSize(base, request, options, execution);
   if (!result.ok) return refused(result.reason, lock, result);
-  return accepted(result, volumeEdit && lock !== null ? value : lock);
+  return accepted(result, parameter === 'targetUsableVolume' && lock !== null ? value : lock);
 }
 
 // The editor supplies a completed, freely edited source. Preview returns
 // only a size proposal and evidence. Apply is a separate explicit request.
 export function previewProfileResize(draft, options = {}) {
-  const lock = options?.lockedWorkingMl;
-  if (!positive(lock)) return refused('missing-volume-lock', null);
-  const result = solvePhysicalSize(draft, { workingMl: lock }, options);
-  if (!result.ok) return refused(result.reason, lock, result);
+  const result = verifyProfileResize(draft, options);
+  if (!result.ok) return result;
   const { height, diameter } = result.design.dimensions;
-  return Object.freeze({ ...accepted(result, lock), design: null, proposedSize: Object.freeze({ height, diameter }),
+  return Object.freeze({ ...result, design: null, proposedSize: Object.freeze({ height, diameter }),
     basis: immutableGeometrySnapshot({ draft, options }) });
 }
 
@@ -79,9 +90,19 @@ export function applyProfileResize(draft, preview, options = {}) {
   if (!positive(lock) || !preview?.ok || !equalSnapshot(preview.basis, { draft, options })) {
     return refused('stale-preview', lock);
   }
-  const result = solvePhysicalSize(draft, { workingMl: lock }, options);
+  return verifyProfileResize(draft, options, preview.proposedSize ?? null);
+}
+
+// A worker preview returns only the dimensions and measured evidence.
+// The main-thread owner checks the draft basis before dispatching Apply.
+export function verifyProfileResize(draft, options, proposedSize, execution) {
+  const lock = options?.lockedWorkingMl;
+  if (!positive(lock)) return refused('missing-volume-lock', null);
+  const result = solvePhysicalSize(draft, { workingMl: lock }, options, execution);
   if (!result.ok) return refused(result.reason, lock, result);
   const { height, diameter } = result.design.dimensions;
-  if (!equalSnapshot({ height, diameter }, preview.proposedSize)) return refused('stale-preview', lock, result);
+  if (proposedSize !== undefined && !equalSnapshot({ height, diameter }, proposedSize)) {
+    return refused('stale-preview', lock, result);
+  }
   return accepted(result, lock);
 }
