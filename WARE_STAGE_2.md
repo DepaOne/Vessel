@@ -3,6 +3,44 @@
 **Designing a family of vessels**  
 17 December 2026  ·  Product and engineering plan for Vessel  ·  Proposed scope
 
+## Approved product decisions · 20 December 2026
+
+These decisions supersede conflicting earlier guidance. Production activation
+remains on hold. The [physical dimensions and sizing plan](docs/STAGE_2C2B3A5_PHYSICAL_DIMENSIONS_PLAN.md)
+separates these requirements from proposed algorithms, tolerances and lock rules.
+
+- **Overall size.** Use all valid constructed material, including the interior,
+  joins and rim closures. Height runs from the lowest material plane to the
+  highest point. Diameter is twice the greatest radius about the axis.
+  Controls, drawings and sizing must agree. A 100 mm request must measure
+  100 mm within an approved numerical tolerance. Keep authored exterior size,
+  terminal, opening and spill distinct. Label exterior-only results explicitly.
+  Never clip, thin the wall, distort closures or scale a finished mesh to fit.
+- **Volume and Fill.** Volume means working volume. Fill is a percentage of
+  geometric brim capacity at spill. Keep requests, achieved values, availability
+  and errors distinct. An explicit Volume edit requests a new working volume.
+  Changing Fill preserves geometry when unlocked and compensates size to
+  preserve Volume when locked. For 250 mL brim at 90%, changing to 80% gives
+  200 mL unlocked or requires 281.25 mL brim to maintain 225 mL locked.
+- **Existing work.** Ware is pre-beta. Preserve creative work, editable sources,
+  handles and identities wherever practical. Open saved inputs without resizing.
+  Support straightforward conversion and never silently overwrite an original.
+  Review breaking changes and any reinterpretation or migration first. Historical
+  fixtures document compatibility. Approved corrections may change results
+  without keeping obsolete implementations alive.
+- **Performance.** Adopt [one persistent, replaceable Web Worker](docs/STAGE_2C2B3A4_PERFORMANCE_AUDIT.md#6-recommended-architecture)
+  for expensive physical work, solves and display buffers. Target ordinary
+  main-thread p95 below 50 ms, profile preview p95 within 170 ms, ordinary
+  completed solves p95 within 250 ms and responsive camera interaction.
+  Display quality may adapt during demanding interactions and must recover
+  fully on settlement. Preserve physical accuracy, clearance, source fidelity
+  and capacity at every quality level.
+- **Interaction.** Each slider gesture uses one immutable starting design.
+  Provisional previews and the final release all start there. Release must
+  match direct entry of that value. Commit a changed success once. Restore
+  the start and explain any final rejection. Separately confirmed edits are
+  sequential. Draft editing and cancellation remain independent.
+
 ## The first studio session worth building
 
 Open the existing Skinny Dip beaker. Put a second version alongside it. Make one wider and lower, keeping the usable capacity fixed. Compare them at the same scale, flick between them from the same camera angle, pick one and save. Reopen tomorrow. The originals, edits, ratings and arrangement should all be exactly where you left them.

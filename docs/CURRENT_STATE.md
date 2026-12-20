@@ -6,40 +6,41 @@ historical audit. The external Desktop knowledge-base bundle is a dated snapshot
 
 ## Checkpoint and scope
 
-- `feature/ordered-profile-geometry` tracks `origin/feature/ordered-profile-geometry`.
-  The 3a.4 documentation checkpoint follows `05330a0`
-  ([3a.3 session isolation](STAGE_2C2B3A3_SESSION_ISOLATION.md)).
-- **[2C.2b.3a.4 performance audit](STAGE_2C2B3A4_PERFORMANCE_AUDIT.md)
-  accepted for documentation checkpointing.** Temporary experiments only.
-  No permanent scheduler, worker, physical change or production activation.
+- `feature/ordered-profile-geometry` at `1a2786c`, the accepted
+  [3a.4 performance audit](STAGE_2C2B3A4_PERFORMANCE_AUDIT.md). The local
+  tracking ref `origin/feature/ordered-profile-geometry` matched at inspection.
+- **[2C.2b.3a.5 physical dimensions and sizing](STAGE_2C2B3A5_PHYSICAL_DIMENSIONS_PLAN.md)
+  is a proposal for review.** Documentation and temporary experiments only.
+  No implementation, worker, controls, persistence change or activation.
 - Production still uses 1C and the existing parameter path, including the
   98.285 mL result for the [9 mL case](STAGE_2C2B3A2_SOLVER_HARDENING.md).
   App and ProfileWorkspace publish without unified evaluation. The hardened
-  solver remains isolated. The persistent scene is active.
+  solver remains isolated. The persistent scene and [session isolation](STAGE_2C2B3A3_SESSION_ISOLATION.md)
+  are active.
 
-## Approved requirement and review point
+## Decisions and next review
 
-**[Overall constructed physical dimensions](STAGE_2C2B3A4_PERFORMANCE_AUDIT.md#1-authoritative-physical-dimensions)
-are authoritative when material is valid.** Height runs from the physical
-standing plane to the highest material point. Diameter is twice the greatest
-material radius. Keep exterior measurements separate and label exterior-only
-results. This supersedes earlier guidance for dimensions, drawings and
-future sizing. A dedicated plan is required. Preserve saved inputs on reopen.
-No implementation, reinterpretation or migration approved.
+[Approved product decisions](../WARE_STAGE_2.md#approved-product-decisions--20-december-2026)
+cover whole-material dimensions, working Volume and Fill, pre-beta compatibility,
+performance targets, one replaceable worker and immutable gesture starts.
+Preserve stored construction inputs on reopen. Valid material determines
+physical size even when capacity is unavailable. Label exterior-only results.
 
-Review the proposed single worker, exact release handling and dense pending
-policy. Skipping slider ticks can change rounding and repair behaviour.
-Compatibility, residual feedback, physical-size tolerance, foreground
-latency, [manual rendering](STAGE_2C2B2_RENDERING_LIFECYCLE.md#manual-visual-acceptance-still-required)
-and [file and gesture checks](STAGE_2C2B3A3_SESSION_ISOLATION.md#outstanding-real-browser-acceptance)
-remain open. **Stop before permanent implementation or activation.**
+The Ø80 flare needs construction h99.7601929202 for H100 at t3. The lower
+return needs h94 d74 for physical 100 × 80. Rounding can lose material or
+switch the spill crest. [Review](STAGE_2C2B3A5_PHYSICAL_DIMENSIONS_PLAN.md#9-implementation-and-review)
+precision and residuals, lock interactions including manual edits, legacy
+validity, conversion and performance gates. Recommend authorizing isolated
+measurement and fixtures first. **Stop for review before implementation.**
 
 ## Worktree and verification
 
-- Only the new audit and this handover belong to 3a.4. Unrelated root
-  README edit and untracked `AGENTS.md`, `WARE_GEOMETRY_RD.md` and
+- 3a.5 changes are the new plan, this handover, the Stage 2 roadmap and the
+  documentation index. No commit or push. Unrelated root README edit and
+  untracked `AGENTS.md`, `WARE_GEOMETRY_RD.md` and
   `docs/STAGE_2C1D1B_OFFSET_ENGINE_PROPOSAL.md` remain untouched.
-- Node and headless Chrome probes are recorded separately from acceptance.
-  Focused 13 suites / 298 passed. Full 45 suites / 817 passed, one optional
-  reference skipped, 15 s timeout. Local links, tables and whitespace checked.
-  No application build or changed-file lint for the documentation-only change.
+- Numerical probes recorded in the plan and removed. Focused 17 suites /
+  476 passed. Full 45 suites / 817 passed, one optional reference skipped,
+  15 s timeout. Local links, tables and whitespace checked. No JS lint or
+  build for documentation only. Browser, camera, file and gesture acceptance
+  remain open.

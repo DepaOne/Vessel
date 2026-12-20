@@ -10,6 +10,7 @@ Read only documents relevant to the active task.
 | Document | Purpose and status |
 |---|---|
 | [Stage 2 roadmap](../WARE_STAGE_2.md) | Shared product/engineering direction, technical ownership decisions, build order and accumulated milestone notes. Future scope is not blanket authorization. |
+| [2C.2b.3a.5 physical dimensions and sizing](STAGE_2C2B3A5_PHYSICAL_DIMENSIONS_PLAN.md) | Approved product requirements and proposed measurement, inverse sizing and interaction contracts. Under review before implementation. |
 | [2C.2a unified derivation](STAGE_2C2A_UNIFIED_GEOMETRY.md) | Implemented contract, provenance, stage availability, performance and production blockers. |
 | [2C.2b.1 ownership/lifecycle](STAGE_2C2B1_GEOMETRY_LIFECYCLE.md) | Approved, implemented and checkpointed ownership, invalidation, capacity/fill and retained-preview decisions. |
 
