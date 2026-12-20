@@ -1,4 +1,4 @@
-import { deriveDesignGeometry } from './deriveDesignGeometry';
+import { createTrialDerivation, deriveDesignGeometry } from './deriveDesignGeometry';
 import { selectDrawableGeometry, selectGeometryMeasurements, selectWorkingVolume } from './geometrySelectors';
 
 // Copy/freeze only plain domain data. Never freeze caller-owned document objects.
@@ -76,6 +76,16 @@ export function createGeometryOwner(context, derive = deriveDesignGeometry) {
 /** Isolated trial evaluator; never publishes to a current/draft owner or history. */
 export function createSolverCandidateEvaluator(design, configuration = {}) {
   const base = immutableGeometrySnapshot(design);
+  // Measurement trials need no publication, drawable or frozen graph of
+  // diagnostics. Derive fresh physical geometry and keep only scalar results.
+  if (configuration.measurementsOnly) {
+    const derive = createTrialDerivation(base, immutableGeometrySnapshot(configuration.options));
+    return patch => {
+      const geometry = derive(patch);
+      const fill = Object.prototype.hasOwnProperty.call(patch, 'fillLevel') ? patch.fillLevel : base.dimensions.fillLevel;
+      return freezeResult({ geometry, workingVolume: selectWorkingVolume(geometry, fill) });
+    };
+  }
   const owner = createGeometryOwner('candidate');
   return dimensions => {
     owner.publish({ ...base, dimensions: { ...base.dimensions, ...dimensions } }, configuration);

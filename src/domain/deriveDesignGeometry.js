@@ -26,8 +26,53 @@ function bounds(points) {
     }), { minX: Infinity, maxX: -Infinity, minY: Infinity, maxY: -Infinity });
 }
 
+function prepareOrderedSource(profile) {
+    let points, sourceEdgeProvenance;
+    if (profile.kind === 'sampled') {
+        points = profile.points;
+    } else if (profile.legacySamples) {
+        return { error: { status: 'invalid-input', reason: 'conflicting-complete-exterior-source' } };
+    } else {
+        const editor = validEditor(profile.editor);
+        const sampled = editor ? sampleOrderedEditorGeometry(editor.anchors, editor.segments) : null;
+        points = sampled ? normalizeExterior(sampled.points, 'svg') : null;
+        sourceEdgeProvenance = sampled?.edgeProvenance.map(edge => ({ kind: 'bezier-edge', ...edge }));
+    }
+    if (!validPoints(points, 3)) {
+        return { error: { status: 'invalid-input', reason: 'source-sampling-unavailable' } };
+    }
+    const sourceBounds = exteriorMeasurements(points);
+    if (!(sourceBounds.relative.absoluteHeight > 0) || !(sourceBounds.diameter > 0) ||
+        !Number.isFinite(sourceBounds.relative.absoluteHeight) || !Number.isFinite(sourceBounds.diameter)) {
+        return { error: { status: 'invalid', reason: 'degenerate-bounds' } };
+    }
+    return { points, sourceEdgeProvenance: sourceEdgeProvenance ?? points.slice(1).map((_, index) => ({
+        kind: 'sampled-edge', sourceSegmentIndex: index, sourcePointIndices: [index, index + 1]
+    })) };
+}
+
 /** Derive geometry from a Ware design without mutating or persisting source data. */
 export function deriveDesignGeometry(design, options = {}) {
+    return derive(design, options, {});
+}
+
+// A solver owns a frozen base and options for one search. Only unscaled
+// source data is reusable. Never expose that cache or retain a trial ring.
+export function createTrialDerivation(base, options = {}) {
+    const source = {};
+    const statusOf = ({ status, reason }) => ({ status, reason });
+    return patch => {
+        const dimensions = { ...base.dimensions, ...patch };
+        const result = derive({ ...base, dimensions }, options, source);
+        return {
+            interpretation: result.interpretation, capacity: result.capacity,
+            exterior: statusOf(result.exterior), material: statusOf(result.material),
+            cavity: statusOf(result.cavity)
+        };
+    };
+}
+
+function derive(design, options, source) {
     const result = {
         interpretation: 'unknown', exterior: pending(), material: pending(), cavity: pending(),
         opening: { ...pending(), height: null }, spill: { ...pending(), height: null },
@@ -52,15 +97,16 @@ export function deriveDesignGeometry(design, options = {}) {
     result.interpretation = complete ? 'complete-exterior' : profile.kind === 'default' ? 'default' : 'legacy-custom';
 
     if (!complete) {
-        if (profile.kind === 'bezier' && !profile.legacySamples && !validEditor(profile.editor)) {
+        if (profile.kind === 'bezier' && !profile.legacySamples && !source.points && !validEditor(profile.editor)) {
             result.exterior = { status: 'invalid-input', reason: 'legacy-profile-unavailable' };
             return result;
         }
-        const points = profile.kind === 'default' ? null : getDesignProfilePoints(profile);
+        const points = profile.kind === 'default' ? null : source.points ?? getDesignProfilePoints(profile);
         if (profile.kind !== 'default' && !validPoints(points, 2)) {
             result.exterior = { status: 'invalid-input', reason: 'legacy-profile-unavailable' };
             return result;
         }
+        source.points = points;
         const legacy = profile.kind === 'default'
             ? createDefaultCupProfile(height, diameter, thickness, rimRadius)
             : getCustomProfileInterior(points, height, diameter, thickness, rimRadius);
@@ -85,37 +131,15 @@ export function deriveDesignGeometry(design, options = {}) {
         return result;
     }
 
-    let sourcePoints;
-    let sourceEdgeProvenance;
-    if (profile.kind === 'sampled') {
-        sourcePoints = profile.points;
-        if (!validPoints(sourcePoints, 3)) {
-            result.exterior = { status: 'invalid-input', reason: 'source-sampling-unavailable' };
+    if (!source.points) {
+        const prepared = prepareOrderedSource(profile);
+        if (prepared.error) {
+            result.exterior = prepared.error;
             return result;
         }
-        sourceEdgeProvenance = sourcePoints.slice(1).map((_, index) => ({
-            kind: 'sampled-edge', sourceSegmentIndex: index, sourcePointIndices: [index, index + 1]
-        }));
+        Object.assign(source, prepared);
     }
-    else if (profile.legacySamples) {
-        result.exterior = { status: 'invalid-input', reason: 'conflicting-complete-exterior-source' };
-        return result;
-    } else {
-        const editor = validEditor(profile.editor);
-        const sampled = editor ? sampleOrderedEditorGeometry(editor.anchors, editor.segments) : null;
-        sourcePoints = sampled ? normalizeExterior(sampled.points, 'svg') : null;
-        sourceEdgeProvenance = sampled?.edgeProvenance.map(edge => ({ kind: 'bezier-edge', ...edge })) ?? null;
-    }
-    if (!validPoints(sourcePoints, 3)) {
-        result.exterior = { status: 'invalid-input', reason: 'source-sampling-unavailable' };
-        return result;
-    }
-    const sourceBounds = exteriorMeasurements(sourcePoints);
-    if (!(sourceBounds.relative.absoluteHeight > 0) || !(sourceBounds.diameter > 0) ||
-        !Number.isFinite(sourceBounds.relative.absoluteHeight) || !Number.isFinite(sourceBounds.diameter)) {
-        result.exterior = { status: 'invalid', reason: 'degenerate-bounds' };
-        return result;
-    }
+    const { points: sourcePoints, sourceEdgeProvenance } = source;
     const exterior = scaleExterior(sourcePoints, height, diameter);
     if (!validPoints(exterior, 3)) {
         result.exterior = { status: 'invalid-input', reason: 'non-finite-scaled-exterior' };
