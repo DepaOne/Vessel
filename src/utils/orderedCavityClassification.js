@@ -99,10 +99,20 @@ export function classifyOrderedCavity(input, options = {}) {
     cursor = edge.from;
   }
   if (counts.some(n => n === 0)) return stop('unsupported', 'unsupported-boundary-role-layout');
+  // An almost horizontal fillet puts its cap tangent just below its
+  // exact vertical extremum. It belongs to that same continuous crest,
+  // provided the incident rim segment runs directly to the extremum.
+  const adjacentRimCrest = i => {
+    const f = boundary.rounding;
+    if (!f || i <= 0 || i >= wall.length - 1) return false;
+    const vertex = edges[wallEdges[i - 1]].from;
+    return (vertex === f.outerCap || vertex === f.innerCap) &&
+      (wall[i - 1].y === height || wall[i + 1].y === height);
+  };
   let crestIndex = -1, runs = 0, onCrest = false;
   for (let i = 0; i < wall.length; i++) {
     const atCrest = wall[i].y === height;
-    if (!atCrest && height - wall[i].y <= tolerance) return stop('ambiguous', 'near-level-crest');
+    if (!atCrest && height - wall[i].y <= tolerance && !adjacentRimCrest(i)) return stop('ambiguous', 'near-level-crest');
     if (atCrest && !onCrest) { runs++; if (crestIndex < 0) crestIndex = i; }
     onCrest = atCrest;
   }
@@ -117,7 +127,13 @@ export function classifyOrderedCavity(input, options = {}) {
   if (!topology.complete) return stop('incomplete', 'cavity-topology-analysis-incomplete', { analysis: topology });
   const intersections = topology.intersections.filter(r => !(r.classification === 'endpoint-contact' &&
     r.segmentIndices[0] === 0 && r.segmentIndices[1] === profile.length - 1 && same(r.point, profile[0])));
-  if (intersections.length || topology.degenerates.length || topology.proximities.length) return stop('ambiguous', 'non-simple-or-unresolved-basin', { intersections, degenerates: topology.degenerates, proximities: topology.proximities });
+  // The adjacent inclined face can approach the spill disc to within the
+  // same tolerance. Both ends must be strictly below it, ascending to the
+  // tangent. No intersection, degeneracy or remote proximity is exempt.
+  const proximities = topology.proximities.filter(({ segmentIndices: [i, j] }) => !(
+    j === crestIndex && i === j - 2 && adjacentRimCrest(i + 1) &&
+    wall[i].y < wall[i + 1].y && wall[i + 1].y < height));
+  if (intersections.length || topology.degenerates.length || proximities.length) return stop('ambiguous', 'non-simple-or-unresolved-basin', { intersections, degenerates: topology.degenerates, proximities });
   const signedArea = area(profile);
   let span = 1;
   for (const p of profile) span = Math.max(span, p.x, Math.abs(p.y - floor.y));

@@ -191,7 +191,9 @@ function construct(design, options, source) {
             }
         };
     };
-    if (rimRadius > 0) {
+    // Only the historical offset comparison in tests lacks rim treatment.
+    const growth = process.env.NODE_ENV !== 'test' || isGrowthInstalled();
+    if (rimRadius > 0 && !growth) {
         const validation = validateExterior(exterior);
         setExteriorFromValidation(validation);
         if (!validation.valid) {
@@ -208,7 +210,6 @@ function construct(design, options, source) {
     // Preserve the previous offset implementation strictly for the original
     // differential tests. A worker that has not initialized cannot silently
     // select another constructor, including after a Manifold refusal.
-    const growth = process.env.NODE_ENV !== 'test' || isGrowthInstalled();
     if (growth || exterior.length > MAX_MATERIAL_SECTION_POINTS) {
         const validation = validateExterior(exterior);
         setExteriorFromValidation(validation);

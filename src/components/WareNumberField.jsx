@@ -1,0 +1,159 @@
+import React, { useLayoutEffect, useRef, useState } from 'react';
+import { NumberField } from '@base-ui/react/number-field';
+import { dragThreshold, fineScrubFactor } from './numberScrubbing';
+import './WareNumberField.css';
+
+const stepKey = key => key === 'ArrowUp' || key === 'ArrowDown';
+const decimal = text => /^[+-]?(?:\d+\.?\d*|\.\d+)$/.test(text.trim()) ? Number(text) : NaN;
+
+// onChange submits a single edit or a sample between start and end. An end
+// with commit=false discards the samples, including any pending preview.
+export default function WareNumberField({
+  id, label, unit, value, min, max, step = 1, smallStep = step / 10, largeStep = step * 10,
+  unitsPerPixel = 1, resetValue, disabled = false, confirming = false,
+  onChange, onInteractionStart, onInteractionEnd, onInvalid
+}) {
+  const input = useRef(null);
+  const pointer = useRef(null);
+  const gesture = useRef(null);
+  const keys = useRef(new Set());
+  const draft = useRef(null);
+  const [text, setText] = useState(null);
+  const [request, setRequest] = useState(null);
+  const shown = request?.value ?? value;
+  const parsed = text === null ? shown : decimal(text);
+  const clamp = n => Math.min(max, Math.max(min, n));
+
+  // Never let an older preview or a preceding final overwrite active input.
+  useLayoutEffect(() => {
+    if (request?.released && !confirming) setRequest(null);
+  }, [request, confirming]);
+
+  function clearText() {
+    draft.current = null;
+    setText(null);
+  }
+
+  function submit(next) {
+    if (next === shown) return;
+    setRequest({ value: next, released: true });
+    onChange(next);
+  }
+
+  function sample(next) {
+    if (!gesture.current) {
+      if (onInteractionStart?.() === false) return;
+      gesture.current = { start: shown, value: shown, previous: request };
+      clearText();
+    }
+    if (gesture.current.value === next) return;
+    gesture.current.value = next;
+    setRequest({ value: next, released: false });
+    onChange(next);
+  }
+
+  function finish(commit) {
+    const active = gesture.current;
+    gesture.current = null;
+    pointer.current = null;
+    keys.current.clear();
+    if (active) {
+      const changed = commit && active.value !== active.start;
+      setRequest(changed ? { value: active.value, released: true } : active.previous);
+      onInteractionEnd?.(changed);
+    } else if (draft.current !== null) {
+      // An input and its confirmation can arrive before React renders.
+      const raw = draft.current.trim();
+      clearText();
+      if (!commit || raw === '') return;
+      const number = decimal(raw);
+      if (number === shown) return;
+      if (Number.isFinite(number)) submit(clamp(number));
+      else onInvalid?.(label);
+    }
+  }
+
+  // Capture on the field itself. Once focused, the input is an ordinary
+  // selectable text editor. Neither clicks nor sub-threshold jitter open a job.
+  function down(event) {
+    const node = input.current;
+    if (disabled || event.button !== 0 || event.isPrimary === false || pointer.current ||
+        document.activeElement === node || gesture.current) return;
+    event.preventDefault();
+    if (event.isTrusted) event.currentTarget.setPointerCapture(event.pointerId);
+    pointer.current = { id: event.pointerId, x: event.clientX, start: shown, value: shown };
+    node.focus({ preventScroll: true });
+  }
+
+  function move(event) {
+    const p = pointer.current;
+    if (!p || p.id !== event.pointerId) return;
+    const dx = event.clientX - p.x;
+    if (!dx || (!gesture.current && Math.abs(dx) < dragThreshold)) return;
+    // Integrate only the new motion at the current gain. Keep subpixel
+    // residue between events, but discard overshoot at either limit.
+    p.x = event.clientX;
+    const gain = event.altKey ? fineScrubFactor : 1;
+    p.value = clamp(p.value + dx * unitsPerPixel * gain);
+    // A typed value can have more digits than a pointer sample. Returning
+    // to the origin must still restore the exact starting value.
+    sample(Number((p.value - p.start).toFixed(5)) === 0 ? p.start : Number(p.value.toFixed(5)));
+  }
+
+  function up(event) {
+    if (!pointer.current || event.pointerId !== pointer.current.id) return;
+    const click = !gesture.current && event.type === 'pointerup';
+    finish(event.type === 'pointerup');
+    if (click) input.current.select();
+    else input.current.blur();
+  }
+
+  function keyDown(event) {
+    if (stepKey(event.key) && !event.metaKey && !event.ctrlKey && !pointer.current &&
+        !event.nativeEvent.isComposing) {
+      keys.current.add(event.key);
+      return; // Base UI steps from the current value with Shift/Alt and clamps.
+    }
+    // Preserve native selection, clipboard, undo, Home/End and IME editing.
+    event.preventBaseUIHandler();
+    if (event.nativeEvent.isComposing) return;
+    if (event.key === 'Enter' || event.key === 'Escape') {
+      event.preventDefault();
+      finish(event.key === 'Enter');
+      input.current.blur();
+    } else if (pointer.current || gesture.current) {
+      if (event.key !== 'Tab') event.preventDefault();
+    }
+  }
+
+  const resettable = !disabled && resetValue != null;
+  return (
+    <NumberField.Root className="ware-number" id={id} value={Number.isFinite(parsed) ? parsed : shown}
+      min={min} max={max} step={step} smallStep={smallStep} largeStep={largeStep}
+      disabled={disabled} data-adjusting={request && !request.released ? '' : undefined}
+      onValueChange={(next, details) => { if (details.reason === 'keyboard') sample(next); }}>
+      <label htmlFor={id} title={resettable ? 'Double-click to reset to ' + resetValue + ' ' + unit : undefined}
+        onDoubleClick={() => { if (resettable) { clearText(); submit(resetValue); } }}>
+        {label}
+      </label>
+      <div className="ware-number-box" onPointerDown={down} onPointerMove={move}
+        onPointerUp={up} onPointerCancel={up} onLostPointerCapture={up}>
+        <NumberField.Input ref={input} role="spinbutton" aria-label={label + ' (' + unit + ')'}
+          aria-valuemin={min} aria-valuemax={max} aria-valuenow={Number.isFinite(parsed) ? parsed : undefined}
+          value={text ?? shown ?? ''} inputMode={min < 0 ? 'text' : 'decimal'} placeholder="Unavailable"
+          onFocus={event => event.target.select()}
+          onChange={event => {
+            event.preventBaseUIHandler();
+            draft.current = event.target.value;
+            setText(event.target.value);
+          }}
+          onPaste={event => event.preventBaseUIHandler()}
+          onBlur={() => finish(true)}
+          onKeyDown={keyDown}
+          onKeyUp={event => { if (keys.current.delete(event.key) && !keys.current.size) finish(true); }}
+        />
+        <span aria-hidden="true">{unit}</span>
+      </div>
+    </NumberField.Root>
+  );
+}

@@ -40,10 +40,10 @@ export function planPhysicalEdit(design, intention, lock = null) {
     { ...design, preferences: { ...design.preferences, [proportions]: value } } :
     volumeEdit ? { ...design, dimensions: { ...design.dimensions, volume: value } } : design;
 
-  if (parameter === 'lockVolume' || (parameter === proportions && (!value || design.profile.kind === 'default'))) {
-    return { base, request: null };
-  }
-  const request = parameter === proportions ? { [proportions]: true } : { [fields[parameter]]: value };
+  // A proportion toggle changes only the preference. The accepted construction
+  // pair already records the exact adjusted aspect, even across file reloads.
+  if (toggle) return { base, request: null };
+  const request = { [fields[parameter]]: value };
   if (lock !== null && !volumeEdit) request.workingMl = lock;
   return { base, request };
 }

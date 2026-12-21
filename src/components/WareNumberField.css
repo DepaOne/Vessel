@@ -1,0 +1,90 @@
+.ware-number {
+  --number-height: 27px;
+  --number-width: 122px;
+  --number-unit-width: 27px;
+  --number-gap: 8px;
+  --number-muted: color-mix(in srgb, var(--text) 74%, var(--panel-bg));
+  --number-bg: color-mix(in srgb, var(--input-bg) 70%, var(--panel-bg));
+  --number-active: color-mix(in srgb, var(--text) 12%, var(--panel-bg));
+
+  display: grid;
+  grid-template-columns: 1fr min(52%, var(--number-width));
+  align-items: center;
+  gap: var(--number-gap);
+  margin-bottom: var(--number-gap);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.ware-number label {
+  user-select: none;
+}
+
+.ware-number-box {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--number-unit-width);
+  align-items: center;
+  box-sizing: border-box;
+  height: var(--number-height);
+  background: var(--number-bg);
+  border: 1px solid var(--input-border);
+  cursor: ew-resize;
+  touch-action: pan-y;
+}
+
+.ware-number-box span {
+  color: var(--number-muted);
+  font-size: 11px;
+  user-select: none;
+}
+
+.ware-number-box input {
+  min-width: 0;
+  height: 100%;
+  padding: 0 var(--number-gap);
+  background: transparent;
+  border: 0;
+  color: inherit;
+  text-align: right;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  cursor: inherit;
+}
+
+.ware-number-box:hover {
+  border-color: var(--panel-border);
+}
+
+.ware-number-box:focus-within {
+  border-color: var(--text);
+  background: var(--panel-bg);
+  cursor: text;
+}
+
+.controls .ware-number-box input:focus {
+  outline: none;
+}
+
+.ware-number-box:has(:focus-visible) {
+  outline: 1px solid var(--text);
+  outline-offset: 1px;
+}
+
+.ware-number[data-adjusting] .ware-number-box {
+  cursor: ew-resize;
+  background: var(--number-active);
+  caret-color: transparent;
+}
+
+.ware-number[data-disabled] .ware-number-box {
+  color: var(--number-muted);
+  cursor: default;
+  border-color: transparent;
+  background: transparent;
+}
+
+.ware-number-box input::placeholder {
+  color: var(--number-muted);
+  opacity: 1;
+  font-size: 11px;
+}

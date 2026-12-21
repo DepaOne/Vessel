@@ -2,10 +2,12 @@
 // the transferred vertex buffer to the actual Three object used in the scene.
 import { Scene } from 'three';
 import { growthDesign } from '../../src/testFixtures/ordered/growthProfiles';
+import { bowlDesign } from '../../src/testFixtures/ordered/integrationProfiles';
+import { finalSectors } from '../../src/rendering/displayTreatments';
 import { createWorkerTransport } from '../../src/execution/workerTransport';
-import { button, check, frame, mount, number, open, project, range, ready, select, send, waitFor } from './studio';
+import { button, check, frame, mount, number, open, project, scrub, setControl, ready, select, send, waitFor } from './studio';
 
-const report = { browser: navigator.userAgent, gestures: {}, base: [], modes: [], locked: [] };
+const report = { browser: navigator.userAgent, gestures: {}, base: [], modes: [], locked: [], roundness: {} };
 const baseline = window.location.hash.includes('baseline');
 const find = selector => document.querySelector(selector);
 const now = () => performance.now();
@@ -69,8 +71,7 @@ const move = (node, type, x, y) => {
   const p = new DOMPoint(x, y).matrixTransform(find('.editor-canvas').getScreenCTM());
   mouse(node, type, p.x, p.y);
 };
-const pointer = (node, type) => node.dispatchEvent(new PointerEvent(type, { bubbles: true }));
-const valueSetter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+
 const draftReady = async () => {
   await frame();
   await waitFor(() => find('.preview-stage')?.dataset.revision && find('.preview-stage').dataset.quality === 'full' &&
@@ -104,14 +105,25 @@ function finish(name, end) {
     cameraTravel: round(Math.max(0, ...frames.map(f => Math.hypot(...f.camera.map((x, i) => x - frames[0].camera[i]))))),
     modes: [...new Set(frames.map(({ p }) => [p.mode, p.quality, p.sectors].join('/')))]
   };
-  report.gestures[name] = result;
+  if (name === 'dense') report.dense = result;
+  else if (name.startsWith('roundness-')) {
+    const mode = name.slice('roundness-'.length);
+    result.sections = new Set(held.map(({ p }) => p.profile.join(','))).size;
+    report.roundness[mode] = result;
+    check(result.sections > 1 && result.sections === held.length && last.p.mode === mode,
+      name + ' missing or repeated held sections ' + JSON.stringify(result));
+  } else report.gestures[name] = result;
   if (!baseline) {
     check(!stale.length && !wrong && !jumps && !shifted.length && !result.trackTravel && !result.cameraTravel,
       name + ' unstable ' + JSON.stringify(result));
     if (name !== 'conflict') {
       check(held.length && !result.errors.length && samples.length === held.length, name + ' starved ' + JSON.stringify(result));
-      check(result.modes.length === 1 && last.p.quality === 'full' && last.p.sectors === 64, name + ' reduced quality');
+      check(result.modes.length === 1 && last.p.quality === 'full' && last.p.sectors ===
+        (name === 'dense' ? finalSectors(last.p.meshRings[0]) : 64), name + ' reduced quality');
       check(Math.abs(last.job.value - inputs.at(-1).value) < .0001, name + ' incorrect final sample');
+    }
+    if (!['centre', 'handle'].includes(name)) {
+      check(jobs.filter(j => j.phase === 'final').length === 1, name + ' expected one final edit');
     }
   }
 }
@@ -122,8 +134,8 @@ async function sustain(name, id, target, count = 72, pause = 1) {
   const x = +node.getAttribute('cx'), y = +node.getAttribute('cy');
   const other = id === 'height' ? 'diameter' : 'height';
   const initial = number(other);
+  const drag = editor ? null : scrub(node);
   if (editor) move(node, 'mousedown', x, y);
-  else { node.scrollIntoView({ block: 'center' }); pointer(node, 'pointerdown'); }
   await frame();
   await frame();
   run = { inputs: [], jobs: [], frames: [], start: now(), initialWorkers: workers, replies: 0,
@@ -133,15 +145,12 @@ async function sustain(name, id, target, count = 72, pause = 1) {
     const value = round(target(i, y));
     run.inputs.push({ value, time: now() });
     if (editor) move(window, 'mousemove', x, value);
-    else {
-      valueSetter.call(node, value);
-      node.dispatchEvent(new Event('input', { bubbles: true }));
-    }
+    else drag.move(value);
     for (let j = 0; j < pause; j++) {
       await frame();
       if (!editor) {
         run.offsets.push(node.getBoundingClientRect().y);
-        if (Number(node.value) !== value || number(id) !== value) run.wrong++;
+        if (number(id) !== value) run.wrong++;
         const next = number(other);
         if (lastOther !== initial && next === initial) run.jumps++;
         lastOther = next;
@@ -153,7 +162,7 @@ async function sustain(name, id, target, count = 72, pause = 1) {
     move(window, 'mouseup', x, run.inputs.at(-1).value);
     await draftReady();
   } else {
-    pointer(node, 'pointerup');
+    drag.end();
     await ready();
   }
   finish(name, end);
@@ -207,12 +216,12 @@ async function runProbe() {
     await modes();
     const cylinder = growthDesign('cylinder');
     await open(project(cylinder));
-    range('volume', 220);
+    setControl('volume', 220);
     await ready();
     select('Lock Volume');
     await ready();
     for (const h of [90, 100, 110]) {
-      range('height', h);
+      setControl('height', h);
       await ready();
       const expected = 6 + 2 * Math.sqrt(220000 / (.9 * Math.PI * (h - 3)));
       report.locked.push([number('height'), number('diameter'), number('volume')]);
@@ -241,7 +250,29 @@ async function runProbe() {
     await ready();
     await open(project({ ...cylinder, dimensions: { ...cylinder.dimensions, rimMode: 'custom', rimAngle: 0 } }, 'surface'));
     await sustain('rim', 'rim-angle', i => i / 10);
-    return { ...report, workers };
+    // Keep the checkpoint comparison separate from the new dense stress
+    // case. Releasing heavy work can replace the occupied worker.
+    report.workers = workers;
+    if (!baseline) {
+      for (const mode of ['surface', 'technical', 'wireframe']) {
+        await open(project(cylinder, mode));
+        const initial = number('volume');
+        await sustain('roundness-' + mode, 'rimRadius', i => .1 + i / 100);
+        check(number('rimRadius') === .82 && number('volume') > initial, 'Rounded release lost capacity change');
+        button('Undo').click();
+        await ready();
+        check(number('rimRadius') === 0 && number('volume') === initial && button('Undo').disabled,
+          'Rim scrub history');
+      }
+    }
+    await open(project(bowlDesign(4999), 'technical'));
+    const initial = number('volume');
+    await sustain('dense', 'volume', i => 224 + i / 10, 72, 2);
+    check(number('volume') === 231.2, 'Dense release lost final target');
+    button('Undo').click();
+    await ready();
+    check(number('volume') === initial && button('Undo').disabled, 'Dense gesture history');
+    return report;
   } finally { root.unmount(); }
 }
 

@@ -1,8 +1,10 @@
 import React from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
 import App from './App';
+import { enterNumber } from './testFixtures/numberField';
 import { installTestGrowth } from './testFixtures/installTestGrowth';
 import { getInternalCapacityMl } from './utils/vesselCapacity';
+import { getCustomProfileCapacityMl } from './utils/customProfileCapacity';
 import baseline from './testFixtures/step2a/parameter-baseline.json';
 import defaultProject from './testFixtures/step0/default.json';
 import editableProject from './testFixtures/step0/editable.json';
@@ -26,7 +28,7 @@ beforeEach(()=>jest.spyOn(console,'log').mockImplementation(()=>{}));
 afterEach(()=>{delete window.showSaveFilePicker;delete window.showOpenFilePicker;jest.restoreAllMocks();});
 
 function checkDefault(i, parameter, value) {
-  const read = key => screen.getByRole('spinbutton', { name: labels[key] }).valueAsNumber;
+  const read = key => Number(screen.getByRole('spinbutton', { name: labels[key] }).value);
   const h = read('height'), d = read('diameter');
   expect(read('volume')).toBeCloseTo(getInternalCapacityMl(h, d, read('thickness'), read('rimRadius')) *
     read('fillLevel') / 100, 3);
@@ -35,8 +37,24 @@ function checkDefault(i, parameter, value) {
   checks.forEach(([key, expected]) => expect(read(key)).toBe(expected));
 }
 
+// Preserve the Step 2A fixture. Only locked custom heights and the relock
+// change under the new contract. Unlocked sizing still has its old results.
+function customExpectations({ fixture, expected }) {
+  const { profile, dimensions } = fixtures[fixture];
+  const scaled = (from, change) => {
+    const { height, thickness, rimRadius, fillLevel } = change;
+    const diameter = from.diameter * (height / from.height);
+    const volume = getCustomProfileCapacityMl(profile.data, height, diameter, thickness, rimRadius) * fillLevel / 100;
+    return { ...change, diameter, volume };
+  };
+  const first = scaled(dimensions, expected[0]);
+  return [first, { ...first, preserveProfileProportions: false }, ...expected.slice(2, 7),
+    { ...expected[6], preserveProfileProportions: true }, scaled(expected[6], expected[8])];
+}
+
 test.each(Object.keys(fixtures))('%s mixed edits preserve the correct parameter contract and save inactive designs unchanged',async name=>{
   const reference=baseline.find(c=>c.fixture===name && c.lock && c.edits.length===9);
+  const expected = name === 'default' ? reference.expected : customExpectations(reference);
   let disk=readProject(fixtures[name]).document;
   const activeId=disk.placements[0].designId;
   disk.designs.inactive={...JSON.parse(JSON.stringify(disk.designs[activeId])),id:'inactive'};
@@ -52,10 +70,13 @@ test.each(Object.keys(fixtures))('%s mixed edits preserve the correct parameter 
     if(parameter==='preserveProfileProportions') {
       const checkbox=screen.queryByLabelText('Preserve profile proportions');
       if(checkbox && checkbox.checked!==value) fireEvent.click(checkbox);
-    } else fireEvent.change(screen.getByRole('spinbutton',{name:labels[parameter]}),{target:{value:String(value)}});
+    } else enterNumber(screen.getByRole('spinbutton', { name: labels[parameter] }), value);
     if (name === 'default') return checkDefault(i, parameter, value);
+    expect(screen.getByLabelText('Preserve profile proportions').checked).toBe(expected[i].preserveProfileProportions);
     for(const [key,label] of Object.entries(labels)) {
-      expect(screen.getByRole('spinbutton',{name:label}).valueAsNumber).toBe(reference.expected[i][key]);
+      const shown = Number(screen.getByRole('spinbutton', { name: label }).value);
+      const expectedValue = expected[i][key];
+      expect(shown).toBe(Number(expectedValue.toFixed(5)));
     }
   });
   const preview=JSON.parse(screen.getByTestId('parameter-preview').textContent);
@@ -66,8 +87,8 @@ test.each(Object.keys(fixtures))('%s mixed edits preserve the correct parameter 
   expect(JSON.stringify(disk.placements)).toBe(placements);
   expect(JSON.stringify(disk.migration)).toBe(migration);
   expect(disk.workspace.activePlacementId).toBe(disk.placements[0].id);
-  expect(documentToState(disk).volume).toBe(reference.expected[8].volume);
-  fireEvent.change(screen.getByRole('spinbutton',{name:labels.height}),{target:{value:'150'}});
+  expect(documentToState(disk).volume).toBe(expected[8].volume);
+  enterNumber(screen.getByRole('spinbutton', { name: labels.height }), 150);
   fireEvent.click(screen.getByRole('button',{name:'Open…'}));
   await screen.findByText('Opened comparison.json');
   expect(JSON.parse(screen.getByTestId('parameter-preview').textContent)).toEqual(preview);

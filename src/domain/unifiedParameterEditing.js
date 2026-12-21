@@ -62,7 +62,10 @@ export function editUnifiedDesign(design, intention, options = {}) {
     }
     return { ok: true, reason: null, design: { ...design, profile: source, dimensions: next, preferences }, solve, measurement };
   };
-  if (parameter === proportionLock && (!value || !custom)) return accept(dimensions);
+  // The live legacy-wall path retains its nominal dimensions and integral.
+  // The isolated Step 2A comparison still uses its historical drawing ratio.
+  if (parameter === proportionLock && (options.currentProportions || !value || !custom)) return accept(dimensions);
+  const keepCurrent = custom && options.currentProportions && preferences?.preserveProfileProportions;
 
   const { maxEvaluations = MAX_EVALUATIONS } = options;
   if (!Number.isSafeInteger(maxEvaluations) || maxEvaluations < 1 || maxEvaluations > MAX_EVALUATIONS) {
@@ -83,7 +86,7 @@ export function editUnifiedDesign(design, intention, options = {}) {
       start = null;
       return initial;
     };
-    const result = solveCapacity(design, target, { ...options, patch, mode,
+    const result = solveCapacity(design, target, { ...options, patch, mode, preserveScale: keepCurrent,
       maxEvaluations: maxEvaluations - prior }, trial);
     result.evaluations += prior;
     return result.ok ? accept(result.dimensions, result) : fail(result.reason, result);
@@ -97,7 +100,10 @@ export function editUnifiedDesign(design, intention, options = {}) {
           ? solve({ height: Math.max(value, dimensions.thickness + 0.1) }, 'diameter')
           : solve({ diameter: Math.max(value, 2 * dimensions.thickness + 0.2) }, 'height');
       }
-      const patch = customSize(profile, dimensions, preferences?.preserveProfileProportions, parameter, value);
+      const other = parameter === 'height' ? 'diameter' : 'height';
+      const patch = keepCurrent
+        ? { [parameter]: value, [other]: dimensions[other] * (value / dimensions[parameter]) }
+        : customSize(profile, dimensions, preferences?.preserveProfileProportions, parameter, value);
       if (!patch || !storable(patch.height) || !storable(patch.diameter)) {
         return fail('invalid-dimensions');
       }

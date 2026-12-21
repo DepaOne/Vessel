@@ -3,7 +3,7 @@
 import { createWorkerTransport } from '../../src/execution/workerTransport';
 import { growthDesign } from '../../src/testFixtures/ordered/growthProfiles';
 import { bowlDesign } from '../../src/testFixtures/ordered/integrationProfiles';
-import { mount, open, project, frame, button, check, range, view, ready, send, waitFor } from './studio';
+import { mount, open, project, frame, button, check, number, setControl, view, ready, send, waitFor } from './studio';
 import { now, summary } from '../workerExecution/timing';
 
 const report = { browser: navigator.userAgent, solves: {}, refusals: [], preview: {}, camera: {} };
@@ -163,7 +163,7 @@ async function run() {
         for (let i = 0; i <= n; i++) {
           const target = parameter === 'volume' ? 224 + i : 90 + i / 2;
           const key = parameter;
-          const times = await sample(() => range(key, target));
+          const times = await sample(() => setControl(key, target));
           if (times.error) {
             report.refusals.push({ id, parameter, mode, target, ...times });
             await ready();
@@ -173,7 +173,7 @@ async function run() {
             rows.length = 0;
             continue;
           }
-          check(Math.abs(Number(document.querySelector('#' + parameter + ' + input').value) - target) < 0.0001,
+          check(Math.abs(number(parameter) - target) < 0.0001,
             id + ' ' + parameter + ' target ' + target);
           if (i) rows.push(times);
         }

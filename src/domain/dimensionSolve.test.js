@@ -86,11 +86,12 @@ test('a diameter edit adjusts both inputs to hold the measured height', () => {
   checkLength(next.design.dimensions.height, 99.6412959499);
 });
 
-test('the authored flare ratio fixes the normal allowance during proportional sizing', () => {
-  const result = verified(measurementDesign('flare'), { height: 100, preserveProfileProportions: true });
+test('the adjusted flare ratio fixes the normal allowance during proportional sizing', () => {
+  const base = measurementDesign('flare', { height: 77, diameter: 93 });
+  const result = verified(base, { height: 100, preserveProfileProportions: true });
   const { height, diameter } = result.design.dimensions;
-  checkLength(height, 100 - 24 / Math.hypot(60, 8));
-  checkLength(diameter, height * 80 / 60);
+  checkLength(height, 100 - 3 * 9.3 / Math.hypot(77, 9.3));
+  checkLength(diameter, height * 93 / 77);
 });
 
 const primary = [

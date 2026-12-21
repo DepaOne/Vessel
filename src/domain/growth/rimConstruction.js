@@ -122,5 +122,5 @@ export function terminate(source, thickness, rim, authored, patches, groups) {
         'Face touches another material region');
     }
   }
-  return { cap, capClippedAtAxis: fraction < 1, tangent };
+  return { cap, capClippedAtAxis: fraction < 1, tangent, terminalStart: run.start };
 }

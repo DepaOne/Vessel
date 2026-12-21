@@ -1,6 +1,7 @@
 /* eslint-disable testing-library/no-node-access, testing-library/no-container -- Tests inspect SVG path and control point coordinates without ARIA roles. */
 import React from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import App from './App';
 import { installTestGrowth } from './testFixtures/installTestGrowth';
 import ContainerSVG, { buildSideProfilePath } from './components/ContainerSVG';
@@ -82,7 +83,9 @@ test('unsupported cavity is explicitly unavailable and cannot drive a target-vol
   expect(before.height).toBeCloseTo(65.4,10);
   const input=screen.getByRole('spinbutton',{name:'Volume (mL)'});
   expect(input).toBeDisabled();
-  fireEvent.change(input,{target:{value:'400'}});
+  userEvent.type(input, '400{enter}');
+  expect(input).toHaveValue('');
+  expect(screen.getByRole('button', { name: 'Undo' })).toBeDisabled();
   expect(preview()).toEqual(before);
 });
 
@@ -152,4 +155,38 @@ test('SVG import preserves a recessed profile and rejects invalid input without 
   fireEvent.change(input,{target:{files:[invalid]}});
   expect(await screen.findByRole('alert')).toHaveTextContent('axis_crossing');
   expect(onProfileImported).toHaveBeenCalledTimes(1);
+});
+
+test('an ordered roundness repair stays mounted through a valid preview and can be cancelled or accepted', async () => {
+  const disk = fixture();
+  const design = disk.designs[disk.placements[0].designId];
+  design.dimensions.rimRadius = 2;
+  window.showOpenFilePicker = async () => [{ getFile: async () => ({
+    name: 'radius.json', text: async () => JSON.stringify(disk)
+  }) }];
+  render(<App />);
+  fireEvent.click(screen.getByRole('button', { name: 'Open…' }));
+  await screen.findByText('Opened radius.json');
+  const radius = () => screen.queryByRole('spinbutton', { name: 'Rim roundness (mm)' });
+  const input = radius();
+  const height = screen.getByRole('spinbutton', { name: 'Overall height (mm)' });
+  const undo = screen.getByRole('button', { name: 'Undo' });
+  expect(height).toBeDisabled();
+  expect(preview().closed).toBe(true);
+  expect(screen.getByText(/Showing the sharp rim/)).toBeInTheDocument();
+  fireEvent.pointerDown(input, { clientX: 120 });
+  fireEvent.pointerMove(input, { clientX: 20 });
+  await screen.findByText(/Geometric brim/);
+  expect(height).toBeEnabled();
+  expect(radius()).toBe(input);
+  expect(input).toHaveValue('0');
+  fireEvent.keyDown(input, { key: 'Escape' });
+  expect(input).toHaveValue('2');
+  expect(height).toBeDisabled();
+  expect(undo).toBeDisabled();
+  fireEvent.doubleClick(screen.getByText('Rim roundness'));
+  expect(radius()).toHaveValue('0');
+  expect(height).toBeEnabled();
+  fireEvent.click(undo);
+  expect(radius()).toHaveValue('2');
 });

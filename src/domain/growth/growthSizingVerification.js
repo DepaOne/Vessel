@@ -24,7 +24,10 @@ function signedBrim(vertices) {
 export function checkGrowthSize(geometry, design, constraints) {
   const { material, cavity, physicalMeasurements: m } = geometry;
   if (!m.material.available) return 'material-unavailable';
-  // Use the unsimplified Manifold output, independent of canonical indexing.
+  // Never certify a sharp or clamped result for a nonzero radius.
+  if ((material.boundary?.rounding?.radius ?? 0) !== design.dimensions.rimRadius) return 'rim-radius-unsupported';
+  // Use the finished contours (including rim extrema), independent of
+  // canonical indexing and the extent witnesses used by the controls.
   const rings = material.contours;
   if (!rings?.length) return 'missing-sizing-boundary';
   let low = Infinity, high = -Infinity, radius = 0;

@@ -152,7 +152,7 @@ export function growSection(CrossSection, source, thickness, rim = {}, authored 
   check(source.every((p, i) => !i || length(sub(p, source[i - 1])) > TOL), 'exterior', 'Degenerate exterior segment');
   check(Number.isFinite(thickness) && thickness > 0, 'Boolean result', 'Invalid growth thickness');
   const { patches, groups, maxSagitta } = makePatches(source, thickness, authored.first);
-  const { cap, capClippedAtAxis, tangent } = terminate(source, thickness, rim, authored, patches, groups);
+  const { cap, capClippedAtAxis, tangent, terminalStart } = terminate(source, thickness, rim, authored, patches, groups);
   let raw, envelope, material;
   try {
     raw = new CrossSection(patches);
@@ -182,7 +182,8 @@ export function growSection(CrossSection, source, thickness, rim = {}, authored 
       probeError = error.message || 'Opening probe unavailable';
     }
     const closure = [...poly.slice(source.length), source[0]];
-    return { polygons, parts, patches, groups, probeError, coverage, cap, capClippedAtAxis, maxSagitta, route, closure, tangent };
+    return { polygons, parts, patches, groups, probeError, coverage, cap, capClippedAtAxis,
+      maxSagitta, route, closure, tangent, terminalStart };
   } finally {
     material?.delete();
     envelope?.delete();

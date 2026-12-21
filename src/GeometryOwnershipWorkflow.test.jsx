@@ -1,6 +1,7 @@
 import React from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import App from './App';
+import { enterNumber } from './testFixtures/numberField';
 import { installTestGrowth } from './testFixtures/installTestGrowth';
 import defaultProject from './testFixtures/step0/default.json';
 import { readProject } from './utils/wareDocument';
@@ -49,7 +50,7 @@ test('physical edits publish immutable designs and a matching display. View chan
   expect(mockDisplay.stats.derivations).toBe(0);
   expect(mockDisplay.payload.mode).toBe('technical');
   const input = screen.getByRole('spinbutton', { name: 'Overall height (mm)' });
-  fireEvent.change(input, { target: { value: '150' } });
+  enterNumber(input, 150);
   expect(mockDisplay.measurements.material.height).toBe(150);
   expect(mockDisplay.ticket.geometryRevision).toBeGreaterThan(initial.ticket.geometryRevision);
   expect(mockDisplay.stats.derivations).toBe(0);

@@ -1,6 +1,7 @@
 import React from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
 import App from './App';
+import { enterNumber } from './testFixtures/numberField';
 import { installTestGrowth } from './testFixtures/installTestGrowth';
 
 beforeAll(async () => { await installTestGrowth(); });
@@ -64,17 +65,17 @@ test('links imported profile dimensions while preserving proportions by default'
   expect(getNumberInput('Volume (mL)')).not.toBeDisabled();
   expect(getNumberInput('Thickness (mm)')).not.toBeDisabled();
 
-  fireEvent.change(getNumberInput('Overall height (mm)'), { target: { value: '200' } });
-  fireEvent.blur(getNumberInput('Overall height (mm)'));
-  expect(getNumberInput('Overall diameter (mm)')).toHaveValue(80);
+  // The historical importer rounds its nominal diameter to two places.
+  const aspect = Number(getNumberInput('Overall diameter (mm)').value) /
+    Number(getNumberInput('Overall height (mm)').value);
+  enterNumber(getNumberInput('Overall height (mm)'), 200);
+  expect(Number(getNumberInput('Overall diameter (mm)').value)).toBeCloseTo(200 * aspect, 5);
 
   fireEvent.click(screen.getByLabelText('Preserve profile proportions'));
-  fireEvent.change(getNumberInput('Overall height (mm)'), { target: { value: '250' } });
-  fireEvent.blur(getNumberInput('Overall height (mm)'));
-  expect(getNumberInput('Overall diameter (mm)')).toHaveValue(80);
-  fireEvent.change(getNumberInput('Overall diameter (mm)'), { target: { value: '100' } });
-  fireEvent.blur(getNumberInput('Overall diameter (mm)'));
-  expect(getNumberInput('Overall height (mm)')).toHaveValue(250);
+  enterNumber(getNumberInput('Overall height (mm)'), 250);
+  expect(Number(getNumberInput('Overall diameter (mm)').value)).toBeCloseTo(200 * aspect, 5);
+  enterNumber(getNumberInput('Overall diameter (mm)'), 100);
+  expect(getNumberInput('Overall height (mm)')).toHaveValue('250');
 });
 
 test('profile Apply is undoable as one design edit and Cancel is not', () => {
@@ -96,10 +97,9 @@ test('applies the same dimension controls to a profile drawn in the editor', () 
 
   fireEvent.click(screen.getByRole('button', { name: 'Edit profile' }));
   fireEvent.click(screen.getByText('Apply test profile'));
-  fireEvent.change(getNumberInput('Overall height (mm)'), { target: { value: '200' } });
-  fireEvent.blur(getNumberInput('Overall height (mm)'));
+  enterNumber(getNumberInput('Overall height (mm)'), 200);
 
-  expect(getNumberInput('Overall diameter (mm)')).toHaveValue(80);
+  expect(getNumberInput('Overall diameter (mm)')).toHaveValue('80');
 });
 
 test('groups a numeric height edit and supports undo, redo and redo invalidation', () => {
@@ -114,26 +114,26 @@ test('groups a numeric height edit and supports undo, redo and redo invalidation
 
   fireEvent.focus(height);
   fireEvent.change(height, { target: { value: '200' } });
+  expect(undo).toBeDisabled();
   fireEvent.blur(height);
 
-  expect(height).toHaveValue(200);
+  expect(height).toHaveValue('200');
   expect(undo).not.toBeDisabled();
 
   fireEvent.click(undo);
-  expect(height).not.toHaveValue(200);
+  expect(height).not.toHaveValue('200');
   expect(redo).not.toBeDisabled();
 
   fireEvent.keyDown(window, { key: 'z', metaKey: true, shiftKey: true });
-  expect(height).toHaveValue(200);
+  expect(height).toHaveValue('200');
 
   fireEvent.keyDown(window, { key: 'y', ctrlKey: true });
-  expect(height).toHaveValue(200);
+  expect(height).toHaveValue('200');
 
   fireEvent.keyDown(window, { key: 'z', metaKey: true });
-  expect(height).not.toHaveValue(200);
+  expect(height).not.toHaveValue('200');
 
-  fireEvent.change(height, { target: { value: '180' } });
-  fireEvent.blur(height);
+  enterNumber(height, 180);
   expect(redo).toBeDisabled();
 });
 
@@ -141,22 +141,65 @@ test('sizes custom profiles for usable volume and preserves it when thickness ch
   render(<App />);
 
   fireEvent.click(screen.getByText('Import test profile'));
-  fireEvent.change(getNumberInput('Volume (mL)'), { target: { value: '400' } });
-  fireEvent.blur(getNumberInput('Volume (mL)'));
-  expect(getNumberInput('Volume (mL)')).toHaveValue(400);
+  enterNumber(getNumberInput('Volume (mL)'), 400);
+  expect(getNumberInput('Volume (mL)')).toHaveValue('400');
 
-  fireEvent.change(getNumberInput('Thickness (mm)'), { target: { value: '2' } });
-  fireEvent.blur(getNumberInput('Thickness (mm)'));
-  expect(getNumberInput('Volume (mL)')).toHaveValue(400);
+  enterNumber(getNumberInput('Thickness (mm)'), 2);
+  expect(getNumberInput('Volume (mL)')).toHaveValue('400');
   expect(screen.getByText(/At 90% fill:/).textContent).toMatch(/400\./);
 
-  fireEvent.change(getNumberInput('Rim roundness (mm)'), { target: { value: '4' } });
-  fireEvent.blur(getNumberInput('Rim roundness (mm)'));
-  expect(getNumberInput('Volume (mL)')).toHaveValue(400);
+  enterNumber(getNumberInput('Rim roundness (mm)'), 4);
+  expect(getNumberInput('Volume (mL)')).toHaveValue('400');
   expect(screen.getByText(/At 90% fill:/).textContent).toMatch(/400\./);
 
-  fireEvent.change(getNumberInput('Fill level (%)'), { target: { value: '80' } });
-  fireEvent.blur(getNumberInput('Fill level (%)'));
-  expect(getNumberInput('Volume (mL)')).toHaveValue(400);
+  enterNumber(getNumberInput('Fill level (%)'), 80);
+  expect(getNumberInput('Volume (mL)')).toHaveValue('400');
   expect(screen.getByText(/At 80% fill:/).textContent).toMatch(/400\./);
+});
+
+test.each([
+  ['Overall height (mm)', 10, 1000, 1, 1],
+  ['Overall diameter (mm)', 10, 1000, 1, 1],
+  ['Thickness (mm)', 0.1, 10, 0.1, 0.1],
+  ['Volume (mL)', 1, 10000, 1, 10],
+  ['Fill level (%)', 1, 100, 1, 2],
+  ['Rim roundness (mm)', 0, 10, 0.1, 0.1],
+  ['Termination angle (°)', -70, 70, 1, 1]
+])('%s uses independent scrub and keyboard rates, clamps and cancels', (name, min, max, step, rate) => {
+  render(<App />);
+  if (min < 0) {
+    fireEvent.click(screen.getByRole('button', { name: 'Edit profile' }));
+    fireEvent.click(screen.getByText('Apply test profile'));
+    fireEvent.change(screen.getByLabelText('Rim termination'), { target: { value: 'custom' } });
+  }
+  const input = getNumberInput(name);
+  const original = input.value;
+  const undo = screen.getByRole('button', { name: 'Undo' });
+  const initiallyDisabled = undo.disabled;
+  expect(screen.queryByRole('slider', { name })).toBeNull();
+  expect(input).toHaveAttribute('aria-valuemin', String(min));
+  expect(input).toHaveAttribute('aria-valuemax', String(max));
+  fireEvent.pointerDown(input, { clientX: 0 });
+  fireEvent.pointerMove(input, { clientX: 4 });
+  expect(Number(input.value)).toBeCloseTo(Number(original) + 4 * rate, 8);
+  fireEvent.pointerMove(input, { clientX: 3, shiftKey: true });
+  expect(Number(input.value)).toBeCloseTo(Number(original) + 3 * rate, 8);
+  fireEvent.pointerMove(input, { clientX: 4, altKey: true });
+  expect(Number(input.value)).toBeCloseTo(Number(original) + 3.1 * rate, 8);
+  fireEvent.pointerMove(input, { clientX: 100000 });
+  expect(input).toHaveValue(String(max));
+  fireEvent.pointerMove(input, { clientX: -100000 });
+  expect(input).toHaveValue(String(min));
+  fireEvent.keyDown(input, { key: 'Escape' });
+  fireEvent.pointerUp(input);
+  expect(input).toHaveValue(original);
+  for (const [factor, modifier] of [[1, {}], [0.1, { altKey: true }], [10, { shiftKey: true }]]) {
+    fireEvent.focus(input);
+    fireEvent.keyDown(input, { key: 'ArrowUp', ...modifier });
+    expect(Number(input.value)).toBeCloseTo(Number(original) + step * factor, 9);
+    fireEvent.keyDown(input, { key: 'Escape' });
+    fireEvent.keyUp(input, { key: 'ArrowUp' });
+    expect(input).toHaveValue(original);
+  }
+  expect(undo.disabled).toBe(initiallyDisabled);
 });

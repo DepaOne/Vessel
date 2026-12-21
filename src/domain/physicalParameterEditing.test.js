@@ -92,32 +92,28 @@ test('250 mL brim at 90% becomes 200 mL working unlocked or 281.25 mL brim locke
   expect(compensated.residuals.workingMl.target).toBe(lock);
 });
 
-test('relock restores the authored ratio at measured H or at fixed W, release changes only P', () => {
+test('capture and release preserve the adjusted construction with or without locked Volume', () => {
   const stretched = measurementDesign('flare', { height: 74, diameter: 88 }, true);
   const w = measure(stretched).capacity.workingMl;
-  const h = measure(stretched).material.height;
-  const relock = lock => success(edit(stretched, 'preserveProfileProportions', true, lock));
-  const free = relock(null);
-  expect(free.measurements.material.height).toBeCloseTo(h, 7);
-  const fixed = relock(w);
-  close(fixed.achievedWorkingMl, w);
-  expect(fixed.measurements.material.height).not.toBeCloseTo(h);
-  for (const result of [free, fixed]) {
-    const { height, diameter } = result.design.dimensions;
-    expect(diameter / height).toBeCloseTo(4 / 3, 12);
+  for (const lock of [null, w]) {
+    const result = success(edit(stretched, 'preserveProfileProportions', true, lock));
+    expect(result.design.dimensions).toEqual(stretched.dimensions);
+    expect(result.measurements).toEqual(measure(stretched));
+    expect(result.lockedWorkingMl).toBe(lock);
     expect(result.design.profile).toEqual(stretched.profile);
-    const released = success(edit(result.design, 'preserveProfileProportions', false, result.lockedWorkingMl));
+    const released = success(edit(result.design, 'preserveProfileProportions', false, lock));
     expect(released.design.dimensions).toEqual(result.design.dimensions);
-    expect(released.lockedWorkingMl).toBe(result.lockedWorkingMl);
+    expect(released.lockedWorkingMl).toBe(lock);
     expect(released.design.preferences.preserveProfileProportions).toBe(false);
   }
-  // A reopened mismatch survives lock capture and unlocked Fill.
+  // A mismatched Volume lock cannot silently resize the construction.
+  failure(edit(stretched, 'preserveProfileProportions', true, w + 1), w + 1);
   const loaded = { ...stretched, preferences: { preserveProfileProportions: true } };
   expect(success(edit(loaded, 'lockVolume', true)).design).toEqual(loaded);
   const fill = success(edit(loaded, 'fillPercentage', 50));
   expect(fill.design.dimensions).toMatchObject({ height: 74, diameter: 88 });
   const changed = success(edit(loaded, 'targetUsableVolume', 225));
-  expect(changed.residuals.ratio.target).toBe(4 / 3);
+  expect(changed.residuals.ratio.target).toBe(88 / 74);
   const unlocked = success(edit(stretched, 'targetUsableVolume', 225));
   expect(unlocked.residuals.ratio.target).toBe(88 / 74);
 });

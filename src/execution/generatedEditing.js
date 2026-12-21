@@ -38,7 +38,7 @@ export function editGenerated(ticket, design, execution) {
   if (design.profile.kind !== 'default') {
     // Untagged walls retain their historical sizing and explicit nominal basis.
     if (lock !== null || intent.parameter === 'lockVolume') return fail('legacy-volume-lock-unavailable');
-    const result = editUnifiedDesign(design, intent, { maxEvaluations });
+    const result = editUnifiedDesign(design, intent, { maxEvaluations, currentProportions: true });
     if (!result.ok) return fail(result.reason);
     next = result.design;
     if (next.profile !== design.profile) return fail('legacy-conflict-changed');
@@ -103,6 +103,9 @@ export function checkGenerated(job, result) {
   const key = fields[parameter];
   if (lock !== null || result.lockedWorkingMl !== null || !equalSnapshot(preferences, expected) ||
       (!key && parameter !== 'preserveProfileProportions') || (key && d[key] !== value)) return false;
-  return Object.keys(d).every(k => axis(k) || k === key || (k === 'volume' && (axis(parameter) ||
-    parameter === 'preserveProfileProportions')) || d[k] === design.dimensions[k]);
+  if (parameter === 'preserveProfileProportions') return equalSnapshot(d, design.dimensions);
+  const { height, diameter } = design.dimensions;
+  if (t.preserveProfileProportions && !matches(d.diameter / d.height, diameter / height)) return false;
+  return Object.keys(d).every(k => axis(k) || k === key || (k === 'volume' && axis(parameter)) ||
+    d[k] === design.dimensions[k]);
 }

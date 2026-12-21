@@ -2,6 +2,8 @@ import React, { useState, useEffect, useLayoutEffect, useMemo, useRef } from 're
 import './styles/theme.css';
 import './App.css';
 import SliderWithInput from './components/SliderWithInput';
+import WareNumberField from './components/WareNumberField';
+import { unitsPerPixelByParameter } from './components/numberScrubbing';
 import ContainerSVG from './components/ContainerSVG';
 import Cylinder from './components/Cylinder';
 import SVGImporter from './components/SVGImporter';
@@ -28,6 +30,10 @@ function newProject() {
 }
 
 const messages = {
+  'rim-radius-cap-limit': 'Roundness exceeds the rim face. Reduce the radius or increase thickness.',
+  'rim-radius-wall-limit': 'The rim has too little adjacent wall for this radius. Reduce roundness.',
+  'rim-radius-collision': 'Rounding would intersect the wall. Reduce roundness or change the termination.',
+  'rim-radius-unsupported': 'This section cannot support a rounded rim. Set roundness to zero.',
   'capacity-unavailable': 'Capacity unavailable. Check the profile and rim.',
   'material-unavailable': 'Overall dimensions need a supported material section.',
   'capacity-branch-changed': 'The wetted surface or spill point changed during sizing. This edit could not keep Volume.',
@@ -98,7 +104,7 @@ function Studio({ host, snapshot }) {
   const [materialRoughness, setMaterialRoughness] = useState(0.8);
   const [flatShading, setFlatShading] = useState(false);
   const current = () => host.getSnapshot().session === sessionId;
-  // A range owns its raw input. Keep the last verified compensation visible
+  // A numerical field owns its raw input. Keep the last verified compensation visible
   // between samples, without feeding it back into the solver or history.
   const feedback = isEditing ? null : snapshot.rangeFeedback;
   const m = feedback?.measurements ?? snapshot.measurements;
@@ -109,7 +115,7 @@ function Studio({ host, snapshot }) {
   const calculatedCapacity = m?.capacity.brimMl ?? m?.generated?.historicalBrimMl ?? null;
   const achieved = m?.capacity.workingMl ?? m?.generated?.historicalWorkingMl ?? null;
   const fillLine = showFillLine && display?.freshness === 'current' ? display.payload.fillLine : null;
-  const volume = historical ? shown.volume : achieved ?? shown.volume;
+  const volume = historical ? shown.volume : achieved;
   const geometryError = notice || explain(snapshot.error);
   const locked = lockedWorkingMl !== null;
   const waiting = snapshot.pending || snapshot.displayPending;
@@ -158,38 +164,48 @@ function Studio({ host, snapshot }) {
   }
 
   function beginParameterTransaction(parameter) {
-    if (!current() || isEditing || gesture.current) return;
-    setNotice('');
+    if (!current() || isEditing || gesture.current) return false;
     const controls = host.beginGesture(parameter);
-    if (controls) gesture.current = { parameter, controls };
+    if (!controls) {
+      setNotice('Finish the pending edit first.');
+      return false;
+    }
+    setNotice('');
+    gesture.current = { parameter, controls };
+    return true;
   }
-  function commitParameterTransaction() {
+  function finishParameterTransaction(commit = true) {
     if (!current()) return;
     const previous = gesture.current;
     gesture.current = null;
-    previous?.controls.end();
+    if (commit) previous?.controls.end();
+    else previous?.controls.cancel();
   }
   function edit(parameter, value) {
     if (!current() || isEditing) return;
     setNotice('');
     if (gesture.current?.parameter === parameter) gesture.current.controls.input(value);
     else {
-      commitParameterTransaction();
+      finishParameterTransaction();
       if (!host.edit(parameter, value)) setNotice('Finish the pending edit first.');
     }
   }
-  const updateDiameterFromHeight = value => edit('height', value);
-  const updateHeightFromDiameter = value => edit('diameter', value);
-  const updateFromVolume = value => edit('targetUsableVolume', value);
-  const updateThickness = value => edit('wallThickness', value);
-  const updateRimRadius = value => edit('rimRadius', value);
-  const updateFillLevel = value => edit('fillPercentage', value);
+  function field(parameter) {
+    return {
+      unitsPerPixel: unitsPerPixelByParameter[parameter],
+      confirming: busy,
+      onChange: next => edit(parameter, next),
+      onInvalid: label => setNotice('Enter a number for ' + label + '.'),
+      onInteractionStart: () => beginParameterTransaction(parameter),
+      onInteractionEnd: finishParameterTransaction
+    };
+  }
   const updateProfileProportionLock = value => edit('preserveProfileProportions', value);
-  const undoDesign = () => { if (current()) { setNotice(''); commitParameterTransaction(); host.undo(); } };
-  const redoDesign = () => { if (current()) { setNotice(''); commitParameterTransaction(); host.redo(); } };
+  const undoDesign = () => { if (current()) { setNotice(''); finishParameterTransaction(); host.undo(); } };
+  const redoDesign = () => { if (current()) { setNotice(''); finishParameterTransaction(); host.redo(); } };
   function beginProfileTransaction() {
     if (!current()) return;
-    commitParameterTransaction();
+    finishParameterTransaction();
     setNotice('');
     editorRef.current = host.beginDraft();
   }
@@ -264,11 +280,13 @@ function Studio({ host, snapshot }) {
     return () => window.removeEventListener('resize', handleResize);
   }, []);
 
+  const sharpPreview = m?.contourBounds && m.material.reason?.startsWith('rim-radius-');
   const status = snapshot.displayError ? 'Display unavailable · ' + snapshot.displayError.replaceAll('-', ' ') :
     waiting ? (snapshot.pending ? 'Calculating…' : 'Preparing view…') :
+    sharpPreview ? 'Sharp rim preview · ' + explain(m.material.reason) :
     ordered && m && !m.material.available ? (m.contourBounds ?
       'Closed or multi-region section · physical sizing and capacity unavailable.' :
-      'Exterior only · ' + m.material.reason.replaceAll('-', ' ')) :
+      'Exterior only · ' + (messages[m.material.reason] || m.material.reason.replaceAll('-', ' '))) :
     ordered && m?.diagnostics.annular ? 'Annular cavity · capacity unavailable.' : null;
 
   return (
@@ -360,31 +378,10 @@ function Studio({ host, snapshot }) {
             </section>
             <section className="inspector-section" aria-labelledby="section-dimensions">
               <h2 id="section-dimensions">Dimensions</h2>
-              {ordered && !m?.material.available && <p className="control-note">Exterior measurements only</p>}
-              <SliderWithInput
-                id="height"
-                label="Overall height (mm)"
-                min={10}
-                max={1000}
-                step={0.1}
-                value={mm(height)}
-                disabled={ordered && !m?.material.available}
-                onChange={updateDiameterFromHeight}
-                onInteractionStart={() => beginParameterTransaction('height')}
-                confirming={busy} onInteractionEnd={commitParameterTransaction}
-              />
-              <SliderWithInput
-                id="diameter"
-                label="Overall diameter (mm)"
-                min={10}
-                max={1000}
-                step={0.1}
-                value={mm(diameter)}
-                disabled={ordered && !m?.material.available}
-                onChange={updateHeightFromDiameter}
-                onInteractionStart={() => beginParameterTransaction('diameter')}
-                confirming={busy} onInteractionEnd={commitParameterTransaction}
-              />
+              <WareNumberField {...field('height')} id="height" label="Overall height" unit="mm"
+                min={10} max={1000} value={mm(height)} disabled={ordered && !m?.material.available} />
+              <WareNumberField {...field('diameter')} id="diameter" label="Overall diameter" unit="mm"
+                min={10} max={1000} value={mm(diameter)} disabled={ordered && !m?.material.available} />
               {customProfile !== null && (
                 <div className="control-group">
                   <label>
@@ -397,17 +394,8 @@ function Studio({ host, snapshot }) {
                   </label>
                 </div>
               )}
-              <SliderWithInput
-                id="thickness"
-                label="Thickness (mm)"
-                min={0.1}
-                max={10}
-                step={0.1}
-                value={thickness}
-                onChange={updateThickness}
-                onInteractionStart={() => beginParameterTransaction('wallThickness')}
-                confirming={busy} onInteractionEnd={commitParameterTransaction}
-              />
+              <WareNumberField {...field('wallThickness')} id="thickness" label="Thickness" unit="mm"
+                min={0.1} max={10} step={0.1} value={thickness} resetValue={1} />
               {ordered && <>
                 <div className="control-group">
                   <label htmlFor="rim-mode">Rim termination</label>
@@ -417,53 +405,29 @@ function Studio({ host, snapshot }) {
                     <option value="custom">Custom angle</option>
                   </select>
                 </div>
-                {rimMode === 'custom' && <SliderWithInput id="rim-angle" label="Termination angle (°)"
-                  value={rimAngle} min={-70} max={70} step={0.1} onChange={value => edit('rimAngle', value)}
-                  onInteractionStart={() => beginParameterTransaction('rimAngle')}
-                  confirming={busy} onInteractionEnd={commitParameterTransaction} />}
-                {rimRadius > 0 && <p className="control-note">Set roundness to zero for material growth.</p>}
+                {rimMode === 'custom' && <WareNumberField {...field('rimAngle')} id="rim-angle"
+                  label="Termination angle" unit="°" min={-70} max={70} value={rimAngle} resetValue={0} />}
               </>}
-              {(!ordered || rimRadius > 0) && <SliderWithInput
-                id="rimRadius"
-                label="Rim roundness (mm)"
-                min={0}
-                max={10}
-                step={0.1}
-                value={rimRadius}
-                onChange={updateRimRadius}
-                onInteractionStart={() => beginParameterTransaction('rimRadius')}
-                confirming={busy} onInteractionEnd={commitParameterTransaction}
-              />}
+              <WareNumberField {...field('rimRadius')} id="rimRadius"
+                label="Rim roundness" unit="mm" min={0} max={10} step={0.1}
+                value={rimRadius} resetValue={0} />
+              {ordered && !m?.material.available && <p className="control-note">
+                {sharpPreview ? 'Roundness unavailable. Showing the sharp rim.' : 'Exterior measurements only'}
+              </p>}
             </section>
             <section className="inspector-section" aria-labelledby="section-capacity">
               <h2 id="section-capacity">Capacity</h2>
-              <SliderWithInput
-                id="volume"
-                label="Volume (mL)"
-                min={1}
-                max={10000}
-                value={historical ? volume : achieved === null ? '' : mm(volume)}
-                disabled={!historical && achieved === null}
-                onChange={updateFromVolume}
-                onInteractionStart={() => beginParameterTransaction('targetUsableVolume')}
-                confirming={busy} onInteractionEnd={commitParameterTransaction}
-              />
+              <WareNumberField {...field('targetUsableVolume')} id="volume" label="Volume" unit="mL"
+                min={1} max={10000} value={volume === null ? null : mm(volume)}
+                disabled={volume === null} />
               {!historical && (
                 <div className="control-group">
                   <label><input type="checkbox" checked={locked} disabled={!locked && !(achieved > 0)}
                     onChange={event => edit('lockVolume', event.target.checked)} /> Lock Volume</label>
                 </div>
               )}
-              <SliderWithInput
-                id="fillLevel"
-                label="Fill level (%)"
-                min={1}
-                max={100}
-                value={fillLevel}
-                onChange={updateFillLevel}
-                onInteractionStart={() => beginParameterTransaction('fillPercentage')}
-                confirming={busy} onInteractionEnd={commitParameterTransaction}
-              />
+              <WareNumberField {...field('fillPercentage')} id="fillLevel" label="Fill level" unit="%"
+                min={1} max={100} value={fillLevel} resetValue={90} />
               <div className="control-group">
                 <label>
                   <input

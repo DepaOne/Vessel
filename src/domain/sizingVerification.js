@@ -53,7 +53,10 @@ export function measureErrors(m, constraints) {
 }
 
 export function unsupported(m, constraints) {
-  if (!m.material.available) return 'material-unavailable';
+  if (!m.material.available) {
+    if (m.diagnostics.engine && m.construction.rimRadius > 0 && m.material.reason) return m.material.reason;
+    return 'material-unavailable';
+  }
   if (constraints.brimMl == null) return null;
   if (!m.capacity.workingAvailable || !positive(m.capacity.brimMl) || !m.spill.branch) {
     return m.diagnostics.cavity === 'ambiguous' ? 'ambiguous-cavity' : 'capacity-unavailable';
@@ -63,15 +66,19 @@ export function unsupported(m, constraints) {
 
 // Size proposals can change h,d only. The caller owns an immutable source
 // and has already incorporated the explicit parameter edit into fixed.
-export function verifySizing(fixed, proposed, m, constraints, errors, directEdit) {
+export function verifySizing(fixed, proposed, m, constraints, errors, directEdit, request) {
   const d = proposed.dimensions;
   if (proposed.profile !== fixed.profile || proposed.id !== fixed.id ||
       m.capacity.fillLevel !== d.fillLevel ||
       Object.keys(m.construction).some(key => m.construction[key] !== d[key]) ||
       Object.keys(fixed.dimensions).some(key => (directEdit || (key !== 'height' && key !== 'diameter')) &&
         d[key] !== fixed.dimensions[key])) return 'protected-input-changed';
-  // A direct repair can explicitly leave only the authored exterior. Never
-  // certify an effective clamp, an invalid source or an incomplete work pass.
+  // A rim edit must produce the selected cap and both fillets. A thinner
+  // wall must not silently discard an active rounded interior either.
+  const requiresRim = request && ('rimMode' in request || 'rimAngle' in request ||
+    (m.diagnostics.engine && d.rimRadius > 0 && ('rimRadius' in request || 'thickness' in request)));
+  if (requiresRim && !m.material.available) return m.material.reason ?? 'material-unavailable';
+  // Other direct repairs can explicitly leave only the authored exterior.
   if (directEdit && m.exterior.available && m.diagnostics.material === 'unsupported') return null;
   const failure = unsupported(m, constraints);
   if (failure) return failure;

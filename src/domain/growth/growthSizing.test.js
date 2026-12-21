@@ -19,6 +19,7 @@ const design = ({ profile, dimensions }) => ({ ...active, profile, dimensions,
   preferences: { ...active.preferences, preserveProfileProportions: false } });
 const control = {
   straight: sampleDesign(underside(0)), ascending: sampleDesign(inward(0, 8)),
+  taper: sampleDesign([{ x: 0, y: 0 }, { x: 32, y: 0 }, { x: 25, y: 60 }]),
   horizontal: sampleDesign(inward(0, 0)), descending: sampleDesign(inward(0, -8)),
   steep: sampleDesign(inward(0, -21.6887)), curvedWaist: smoothWaist(6), bowl: bowlDesign(257)
 };
@@ -107,6 +108,66 @@ test('horizontal and custom modes share the sizing solver but avoid normal-only 
   expect(change(angled.design, 'height', 110, angled.achievedWorkingMl).reason).toBe('unsupported-combination');
 });
 
+test.each([
+  ['straight', 'normal', 0, 1.5], ['flare', 'normal', 0, 0.75],
+  ['taper', 'normal', 0, 1.5], ['descending', 'normal', 0, 0.75],
+  ['flare', 'horizontal', 0, 1], ['flare', 'custom', 30, 0.75], ['flare', 'custom', -30, 0.75]
+])('%s %s %s° rounded sizing holds measured axes and compensates for Volume', (id, rimMode, rimAngle, rimRadius) => {
+  const base = baseFor(id);
+  const rounded = { ...base, dimensions: { ...base.dimensions, rimMode, rimAngle, rimRadius } };
+  const m = read(rounded);
+  expect(m.capacity.available).toBe(true);
+  expect(m.material.diameter < m.exterior.diameter).toBe(id === 'flare');
+  const workingMl = m.capacity.workingMl;
+  for (const [axis, other] of [['height', 'diameter'], ['diameter', 'height']]) {
+    const target = 1.1 * m.material[axis];
+    const sized = verify(rounded, { [axis]: target });
+    expect(sized.method).toBe('dimension-correction');
+    close(sized.measurements.material[other], m.material[other]);
+    const locked = verify(rounded, { [axis]: target, workingMl });
+    expect(locked.method).toBe('rounded-compensation');
+    expect(locked.measurements.material[other]).not.toBeCloseTo(m.material[other], 4);
+  }
+});
+
+test('a short inner wall can support an inclined cap but reject its fillet', () => {
+  const base = baseFor('straight');
+  const sharp = { ...base, dimensions: { ...base.dimensions, rimMode: 'custom', height: 5 } };
+  expect(change(sharp, 'rimAngle', 30).ok).toBe(true);
+  const rounded = change(sharp, 'rimRadius', 0.75);
+  expect(rounded.ok).toBe(true);
+  expect(change(rounded.design, 'rimAngle', 30)).toMatchObject({
+    ok: false, design: null, reason: 'rim-radius-wall-limit'
+  });
+});
+
+test('rounded construction edits preserve the lock or reject without losing the previous material', () => {
+  const initial = baseFor('straight');
+  const lock = read(initial).capacity.workingMl;
+  let d = initial;
+  for (const [parameter, value] of [
+    ['rimRadius', 0.25], ['rimRadius', 0.75], ['rimRadius', 1.5], ['wallThickness', 4], ['rimRadius', 0]
+  ]) {
+    const changed = change(d, parameter, value, lock);
+    expect(changed.reason).toBeNull();
+    expect(changed.lockedWorkingMl).toBe(lock);
+    expect(changed.design.profile).toEqual(initial.profile);
+    expect(changed.measurements).toEqual(read(changed.design));
+    expect(Math.abs(changed.achievedWorkingMl / lock - 1)).toBeLessThanOrEqual(1e-10);
+    d = changed.design;
+  }
+  const rounded = change(initial, 'rimRadius', 1.5).design;
+  for (const locked of [null, read(rounded).capacity.workingMl]) {
+    for (const [parameter, value] of [['rimRadius', 1.51], ['wallThickness', 2.99]]) {
+      const refused = change(rounded, parameter, value, locked);
+      expect(refused).toMatchObject({ ok: false, reason: 'rim-radius-cap-limit', lockedWorkingMl: locked,
+        design: null, measurements: null });
+    }
+  }
+  const limited = solvePhysicalSize(rounded, { height: 75, workingMl: lock }, { maxEvaluations: 2 });
+  expect(limited).toMatchObject({ ok: false, reason: 'evaluation-limit', design: null });
+});
+
 test('a changing wet feature rejects a lock even when a proposed target would match', () => {
   const before = growthDesign('plate-rect', 2.9), contact = growthDesign('plate-rect', 3);
   const lock = read(before).capacity.workingMl;
@@ -135,6 +196,8 @@ test('the independent sizing check rejects corrupt physical and liquid evidence'
   const d = baseFor('straight');
   const geometry = deriveDesignGeometry(d);
   expect(checkGrowthSize(geometry, d, {})).toBeNull();
+  const rounded = { ...d, dimensions: { ...d.dimensions, rimRadius: 1 } };
+  expect(checkGrowthSize(geometry, rounded, {})).toBe('rim-radius-unsupported');
   geometry.material.contours[0][0].x += 100;
   expect(checkGrowthSize(geometry, d, {})).toBe('physical-size-mismatch');
   const altered = deriveDesignGeometry(d);

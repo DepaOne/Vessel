@@ -127,7 +127,7 @@ test('invalid rim, upstream failures and downstream work limits remain distinct'
     expect(result.material.reason).toBe('invalid-rim-termination');
   }
   expect(Object.isFrozen(invalid)).toBe(false);
-  expect(grow('cylinder', { rimRadius: 1 }).material.reason).toBe('rounded-complete-exterior-rim-not-supported');
+  expect(grow('cylinder', { rimRadius: 2 }).material.reason).toBe('rim-radius-cap-limit');
   const limited = grow('cylinder', {}, { capacity: { maxSliceVisits: 1 } });
   expect(limited.physicalMeasurements.material.available).toBe(true);
   expect(limited.physicalMeasurements.capacity.available).toBe(false);

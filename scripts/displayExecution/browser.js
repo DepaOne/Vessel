@@ -3,7 +3,7 @@ import { growthDesign } from '../../src/testFixtures/ordered/growthProfiles';
 import { equalSnapshot } from '../../src/domain/geometryOwnership';
 import { drawingCheck, handleCheck, lockedCheck } from './editor';
 import {
-  mount, open, save, project, button, check, number, range, select, view, ready, send, waitFor
+  mount, open, save, project, button, check, number, scrub, setControl, select, view, ready, send, waitFor
 } from './studio';
 
 const report = { browser: navigator.userAgent, workers: 0, physical: 0, displays: 0, steps: [], errors: [] };
@@ -23,7 +23,7 @@ const state = () => ({ height: number('height'), diameter: number('diameter'),
 const historyButton = name => button(name, find('.history-controls'));
 
 async function change(id, value) {
-  range(id, value);
+  setControl(id, value);
   await ready();
 }
 async function choose(label) {
@@ -47,6 +47,51 @@ async function roundTrip() {
     'Authored geometry changed on reopen');
   check(historyButton('Undo').disabled, 'Cross-document history leak');
   return saved;
+}
+
+async function numberFields() {
+  report.fields = {};
+  for (const [id, target] of Object.entries({
+    height: 123.45, diameter: 82.35, thickness: 2.01, volume: 925.25,
+    fillLevel: 85, rimRadius: .35, 'rim-angle': -23.5
+  })) {
+    step = 'Numerical field ' + id;
+    if (id === 'rim-angle') {
+      const cylinder = growthDesign('cylinder');
+      Object.assign(cylinder.dimensions, { rimMode: 'custom', rimAngle: 0 });
+      await open(project(cylinder));
+    }
+    const original = active(await save());
+    const input = find('#' + id);
+    const revision = view().dataset.revision;
+    const cancelled = scrub(input);
+    cancelled.move(target);
+    await waitFor(() => view().dataset.revision && view().dataset.revision !== revision, step + ' live preview');
+    check(number(id) === target, 'Incorrect active value');
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    cancelled.end();
+    await ready();
+    check(historyButton('Undo').disabled && equalSnapshot(active(await save()), original), 'Escape changed design');
+
+    const before = report.physical;
+    setControl(id, target, true);
+    await ready();
+    check(number(id) === target && report.physical === before + 1, 'Expected one typed confirmation');
+    const typed = active(await save());
+    historyButton('Undo').click();
+    await ready();
+    check(historyButton('Undo').disabled && equalSnapshot(active(await save()), original), 'Typed entry Undo');
+
+    const drag = scrub(input);
+    drag.move(target);
+    drag.end();
+    await ready();
+    check(number(id) === target && equalSnapshot(active(await save()), typed), 'Scrub and text entry disagree');
+    historyButton('Undo').click();
+    await ready();
+    check(historyButton('Undo').disabled && equalSnapshot(active(await save()), original), 'Scrub Undo');
+    report.fields[id] = target;
+  }
 }
 
 function checkDimensions() {
@@ -166,7 +211,7 @@ async function fixtures(canvas) {
     const s = state();
     report.steps.push({ id, ...s });
     check(s.height === h && (brim ? readout().includes('brim: ' + brim + ' mL') :
-      s.volume === null && find('#volume').nextElementSibling.value === ''), 'Physical fixture ' + id);
+      s.volume === null && find('#volume').value === ''), 'Physical fixture ' + id);
     if (id === 'plate-rect') {
       for (const value of [2.9, 3, 3.1]) {
         await change('thickness', value);
@@ -215,7 +260,11 @@ async function sizing() {
   step = 'Independent locks';
   await change('height', 91);
   check(number('height') === 91 && number('volume') === 200, 'Mixed solve');
+  const adjusted = active(await save());
   await choose('Preserve profile proportions');
+  const captured = active(await save());
+  check(captured.preferences.preserveProfileProportions && equalSnapshot(captured.dimensions, adjusted.dimensions) &&
+    equalSnapshot(captured.profile, adjusted.profile), 'Enabling proportions changed the adjusted vessel');
   check(readout().includes('Locked Volume') && number('volume') === 200, 'Lost Volume lock');
   const before = state();
   await change('height', 130);
@@ -224,7 +273,97 @@ async function sizing() {
   report.steps.push({ id: step, conflict: find('.controls [role=alert]').textContent, ...state() });
   await choose('Lock Volume');
   await change('height', 120);
-  check(number('height') === 120 && number('diameter') === 128, 'Restored profile proportions');
+  const d = adjusted.dimensions;
+  check(number('height') === 120 && Math.abs(number('diameter') - 120 * d.diameter / d.height) < .00001,
+    'Lost adjusted profile proportions');
+
+  step = 'Release and recapture proportions';
+  const scaled = state();
+  await choose('Preserve profile proportions');
+  check(equalSnapshot(state(), scaled), 'Releasing proportions changed the vessel');
+  await change('height', 90);
+  await change('diameter', 84);
+  await choose('Preserve profile proportions');
+  check(number('height') === 90 && number('diameter') === 84, 'Recapture changed the vessel');
+  await roundTrip();
+  await change('height', 99);
+  check(number('height') === 99 && number('diameter') === 92.4, 'Recaptured proportions lost on reopen');
+  report.steps.push({ id: step, ...state() });
+}
+
+async function roundedRims() {
+  step = 'Ordered rim roundness';
+  await open(project(growthDesign('cylinder'), 'section'));
+  const section = () => find('#container path').getAttribute('d');
+  const original = active(await save());
+  const paths = new Set();
+  let working = 0;
+  for (const radius of [0, .25, .75, 1.5]) {
+    if (radius) await change('rimRadius', radius);
+    const path = section();
+    check(number('rimRadius') === radius && path.endsWith('Z') && !paths.has(path),
+      'No distinct closed section for radius ' + radius);
+    paths.add(path);
+    check(number('height') === 60 && number('diameter') === 64 && number('volume') > working,
+      'Cylinder bounds or rounded capacity');
+    working = number('volume');
+    report.steps.push({ id: 'Radius ' + radius, ...state() });
+  }
+  const maximum = section();
+  for (const [id, target] of [['rimRadius', 2], ['thickness', 2]]) {
+    await change(id, target);
+    check(section() === maximum && number('rimRadius') === 1.5 && number('thickness') === 3 &&
+      number('volume') === working && find('.controls [role=alert]'), 'Infeasible ' + id + ' lost valid rim');
+  }
+  await change('thickness', 4);
+  check(number('thickness') === 4 && number('rimRadius') === 1.5 && section() !== maximum &&
+    number('volume') < working, 'Feasible wall edit lost rounding');
+  check(equalSnapshot(active(await save()).profile, original.profile), 'Rounding modified the authored profile');
+
+  step = 'Repair saved roundness';
+  const invalid = growthDesign('cylinder');
+  invalid.dimensions.rimRadius = 2;
+  await open(project(invalid, 'section'));
+  check(number('rimRadius') === 2 && find('#height').disabled && find('#volume').disabled &&
+    section().endsWith('Z') && document.body.textContent.includes('Showing the sharp rim'),
+  'Infeasible saved radius lost the original value or unlabelled the sharp preview');
+  await change('rimRadius', .75);
+  check(!find('#height').disabled && number('volume') > 0 && section().endsWith('Z'), 'Radius repair');
+
+  step = 'Rounded terminations';
+  await open(project(growthDesign('beaker'), 'section'));
+  await change('rimRadius', .75);
+  const profiles = [section()];
+  await rim('horizontal');
+  profiles.push(section());
+  await rim('custom');
+  for (const angle of [30, -30]) {
+    await change('rim-angle', angle);
+    profiles.push(section());
+    check(number('rim-angle') === angle && number('rimRadius') === .75 && number('volume') > 0,
+      'Custom rounded termination ' + angle);
+  }
+  check(new Set(profiles).size === 4 && profiles.every(path => path.endsWith('Z')), 'Rounded sections');
+  const { dimensions } = await roundTrip();
+  check(dimensions.rimRadius === .75 && dimensions.rimMode === 'custom' && dimensions.rimAngle === -30 &&
+    section() === profiles.at(-1), 'Lost rounded termination on reopen');
+  report.steps.push({ id: step, ...state() });
+
+  step = 'Locked rounded rim';
+  await open(project(growthDesign('cylinder'), 'section'));
+  await choose('Lock Volume');
+  const locked = state();
+  await change('rimRadius', .75);
+  const compensated = state();
+  check(number('rimRadius') === .75 && compensated.volume === locked.volume &&
+    (compensated.height !== locked.height || compensated.diameter !== locked.diameter), 'No rim compensation');
+  historyButton('Undo').click();
+  await ready();
+  check(number('rimRadius') === 0 && equalSnapshot(state(), locked), 'Rounded lock Undo');
+  historyButton('Redo').click();
+  await ready();
+  check(number('rimRadius') === .75 && equalSnapshot(state(), compensated), 'Rounded lock Redo');
+  report.steps.push({ id: step, ...compensated });
 }
 
 async function repairs() {
@@ -272,9 +411,11 @@ async function run() {
     const gl = canvas.getContext('webgl2');
     const debug = gl.getExtension('WEBGL_debug_renderer_info');
     report.renderer = debug ? gl.getParameter(debug.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
+    await numberFields();
     await fixtures(canvas);
     await modes(canvas);
     await sizing();
+    await roundedRims();
     if (window.location.hash !== '#smoke') {
       await repairs();
       for (const [name, exercise] of Object.entries({ drawingCheck, handleCheck, lockedCheck })) {

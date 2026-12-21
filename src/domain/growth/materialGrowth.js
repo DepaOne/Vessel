@@ -4,6 +4,7 @@ import { growthRuntime } from './runtime';
 import { authoredEnds } from './rimConstruction';
 import { growSection } from './growthKernel';
 import { validateGrowthSection } from './growthContract';
+import { roundRim } from './roundRim';
 import { classifyGrowth } from './growthCapacity';
 import { profileBounds } from '../measurementExtrema';
 
@@ -72,25 +73,43 @@ export function constructGrowth(result, design, sourceBounds, options) {
   const { boundary, ...contract } = validateGrowthSection(result, section, d.thickness, options.material);
   result.growth = { topology: contract.topology, enclosedContours: recordProbe(section, details) };
   result.diagnostics.contract = contract;
+  // Edits cannot publish an unfulfilled radius. An existing file with no
+  // accepted predecessor can still show the selected sharp termination,
+  // explicitly labelled and excluded from sizing and capacity until repaired.
+  const refuseRounding = reason => {
+    details.failureStage = 'rim rounding';
+    result.material.reason = reason;
+    return result;
+  };
   if (!boundary) {
     // Preserve these drawable Boolean sections without putting a sealed or
     // disconnected liquid region through the single-ring measurement rules.
     const { reason, topology } = contract;
     if (reason === 'sealed-opening' || reason === 'multiple-material-rings' ||
         (reason === 'multiple-or-missing-axis-attachments' && topology.axisEdges > 1)) {
+      if (d.rimRadius > 0) return refuseRounding('rim-radius-unsupported');
       result.material.reason = reason;
       return result;
     }
     return reject(reason, 'material validation');
   }
 
-  result.material.boundary = boundary;
+  if (d.rimRadius > 0) {
+    const rounded = roundRim(boundary, section.terminalStart, d.rimRadius, options.material);
+    if (rounded.reason) return refuseRounding(rounded.reason);
+    details.maxArcSagittaMm = Math.max(section.maxSagitta, rounded.boundary.rounding.maxSagittaMm);
+    const { vertices } = rounded.boundary;
+    result.material = { status: 'supported', boundary: rounded.boundary,
+      contours: [vertices], bounds: profileBounds(vertices) };
+  } else {
+    result.material.boundary = boundary;
+  }
   if (options.classification !== undefined && (!options.classification ||
       typeof options.classification !== 'object' || Array.isArray(options.classification))) {
     result.cavity = { status: 'invalid-input', reason: 'invalid-classification-options' };
     return result;
   }
-  const { diagnostics, ...classified } = classifyGrowth(result, options);
+  const { diagnostics, ...classified } = classifyGrowth(result, options, boundary);
   Object.assign(result, classified);
   Object.assign(result.diagnostics, diagnostics);
   return result;

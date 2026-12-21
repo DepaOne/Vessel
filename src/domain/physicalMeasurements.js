@@ -90,7 +90,10 @@ function validOpening(opening, spill, boundary) {
   return finite(spill.height) && opening.height === spill.height && finite(radius) && radius > 0 &&
     at(axisPoint, 0) && at(crestPoint, radius) && at(spill.crest, radius) &&
     Array.isArray(radialSegment) && radialSegment.length === 2 && at(radialSegment[0], 0) && at(radialSegment[1], radius) &&
-    Array.isArray(closures) && closures.length === 1 && boundary?.edges[closures[0]]?.role === 'rim-closure' &&
+    Array.isArray(closures) && closures.length === (boundary?.rounding ?
+      boundary.rounding.last - boundary.rounding.first : 1) &&
+    closures.every((index, i) => boundary?.edges[index]?.role === 'rim-closure' &&
+      (!i || index === closures[i - 1] - 1)) &&
     Array.isArray(spill.crestMaterialVertexIndices) && spill.crestMaterialVertexIndices.length > 0 &&
     spill.crestMaterialVertexIndices.every(onCrest) &&
     spill.crestMaterialVertexIndices.some(i => boundary.vertices[i].x === radius);

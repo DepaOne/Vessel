@@ -1,6 +1,7 @@
 import React from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import App from './App';
+import { enterNumber } from './testFixtures/numberField';
 import { installTestGrowth } from './testFixtures/installTestGrowth';
 import defaultProject from './testFixtures/step0/default.json';
 import editableProject from './testFixtures/step0/editable.json';
@@ -26,7 +27,7 @@ jest.mock('./components/Cylinder', () => function Preview({ display, ...props })
 });
 const preview = () => JSON.parse(screen.getByTestId('preview-input').textContent);
 const input = label => screen.getByRole('spinbutton', { name: label });
-const change = (label, value) => fireEvent.change(input(label), { target: { value: String(value) } });
+const change = (label, value) => enterNumber(input(label), value);
 // SVG section paths and editing handles are graphical primitives without roles.
 // eslint-disable-next-line testing-library/no-node-access
 const paths = () => Array.from(document.querySelectorAll('#container g path'), p => p.getAttribute('d'));
@@ -72,31 +73,32 @@ test.each([
   const initial = preview();
   expect(initial.customProfile).toEqual(project.profile.data);
   expect(initial.height).toBe(project.dimensions.height);
-  expect(input('Volume (mL)').valueAsNumber).toBe(
-    initial.customProfile ? project.dimensions.volume * (project.version === 1 ? .8 : 1) :
-      Number((capacity(initial) * project.dimensions.fillLevel / 100).toFixed(5)));
+  const initialVolume = initial.customProfile ? project.dimensions.volume * (project.version === 1 ? .8 : 1)
+    : capacity(initial) * project.dimensions.fillLevel / 100;
+  expect(Number(input('Volume (mL)').value)).toBe(Number(initialVolume.toFixed(5)));
   if (initial.customProfile && !locked) fireEvent.click(screen.getByLabelText('Preserve profile proportions'));
   fireEvent.click(screen.getByRole('radio', { name: '2D' }));
   const originalSection = paths()[0];
   fireEvent.click(screen.getByRole('radio', { name: '3D' }));
-  const targetBefore = input('Volume (mL)').valueAsNumber;
+  const targetBefore = Number(input('Volume (mL)').value);
   change('Overall height (mm)', 120);
   const taller = preview();
   expect(taller.height).toBe(120);
-  const maxX = initial.customProfile && Math.max(...initial.customProfile.map(p => p.x));
-  const expectedDiameter = maxX && locked ? Number((120 * maxX * 2 / 100).toFixed(2)) : initial.diameter;
+  const expectedDiameter = initial.customProfile && locked
+    ? initial.diameter * 120 / initial.height : initial.diameter;
   expect(taller.diameter).toBe(expectedDiameter);
-  expect(input('Volume (mL)').valueAsNumber).toBeGreaterThan(targetBefore);
+  expect(Number(input('Volume (mL)').value)).toBeGreaterThan(targetBefore);
   if (!initial.customProfile) fireEvent.click(screen.getByLabelText('Lock Volume'));
-  const target = input('Volume (mL)').valueAsNumber;
+  const target = Number(input('Volume (mL)').value);
   expect(Math.abs(capacity(taller) * project.dimensions.fillLevel / 100 - target)).toBeLessThan(.2);
   change('Thickness (mm)', 3);
   const thicker = preview();
   expect(thicker.thickness).toBe(3);
-  expect(input('Volume (mL)').valueAsNumber).toBe(target);
+  expect(Number(input('Volume (mL)').value)).toBe(target);
   expect(thicker.height).toBeGreaterThan(taller.height);
-  // The historical custom solver rounds to 0.01 mm. Bound its propagated error.
-  expect(Math.abs(thicker.diameter / thicker.height - taller.diameter / taller.height)).toBeLessThan(.0002);
+  // Only unlocked historical sizing still rounds the axes independently.
+  const tolerance = initial.customProfile && !locked ? .0002 : 1e-12;
+  expect(Math.abs(thicker.diameter / thicker.height - taller.diameter / taller.height)).toBeLessThan(tolerance);
   expect(Math.abs(capacity(thicker) * project.dimensions.fillLevel / 100 - target)).toBeLessThan(.2);
   expect(thicker.fillLine.y).toBeGreaterThan(3);
   expect(thicker.fillLine.y).toBeLessThan(thicker.height);
@@ -106,6 +108,8 @@ test.each([
   expect(section[0]).not.toBe(originalSection);
   expect(section.join('')).not.toMatch(/NaN|Infinity/);
   const saved = await save();
+  const savedRequest = initial.customProfile ? capacity(taller) * project.dimensions.fillLevel / 100 : project.dimensions.volume;
+  expect(documentToState(saved).volume).toBe(savedRequest);
   expect(documentToState(saved).customProfile).toEqual(project.profile.data);
   expect(coordinates(documentToState(saved).editableProfile)).toEqual(project.profile.editor || null);
   change('Overall height (mm)', 90);

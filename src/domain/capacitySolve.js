@@ -68,6 +68,9 @@ export function solveCapacity(design, requestedWorkingMl, options = {}, evaluato
   if (!validSize(base) || ![base.thickness, base.height, base.diameter].every(storable) ||
       base.rimRadius > 10) return fail('invalid-dimensions');
   const path = transformation(base, mode, isDefault);
+  // Rounding the two nominal axes independently would change a locked
+  // legacy profile on every target, wall, rim or Fill edit.
+  const preserveScale = options.preserveScale && mode === 'scale' && !isDefault;
   const evaluate = evaluator ?? createCapacityEvaluator(design, geometryOptions);
   const measure = dimensions => {
     if (!validSize(dimensions)) return { available: false, status: 'invalid-input', reason: 'invalid-dimensions' };
@@ -79,7 +82,7 @@ export function solveCapacity(design, requestedWorkingMl, options = {}, evaluato
     return sample;
   };
   const search = searchCapacity({ target: requestedWorkingMl, degree: path.degree,
-    minimum: path.minimum, sameCell: path.sameCell, evaluate: x => measure(path.size(x)),
+    minimum: path.minimum, sameCell: preserveScale ? undefined : path.sameCell, evaluate: x => measure(path.size(x)),
     maxIterations, maxEvaluations });
   report.iterations = search.iterations;
   report.evaluations = search.evaluations;
@@ -87,18 +90,20 @@ export function solveCapacity(design, requestedWorkingMl, options = {}, evaluato
   if (!search.ok) return fail(search.reason, search.failure);
   const { x, y } = search.solution;
   report.continuous = { dimensions: path.size(x), workingMl: y, scale: x };
-  const rounded = path.size(x, true);
-  report.roundedDimensions = rounded;
-  if (!storable(rounded.height) || !storable(rounded.diameter)) return fail('invalid-rounded-dimensions');
+  const candidate = preserveScale ? report.continuous.dimensions : path.size(x, true);
+  if (!preserveScale) report.roundedDimensions = candidate;
+  if (!storable(candidate.height) || !storable(candidate.diameter)) {
+    return fail(preserveScale ? 'invalid-dimensions' : 'invalid-rounded-dimensions');
+  }
   const verify = d => {
     if (report.evaluations >= maxEvaluations) return null;
     report.evaluations++;
-    report.roundingEvaluations++;
+    if (!preserveScale) report.roundingEvaluations++;
     return measure(d);
   };
-  const final = verify(rounded);
+  const final = verify(candidate);
   if (!final) return fail('evaluation-limit');
-  if (!final.available) return fail('unsupported-rounded', final);
+  if (!final.available) return fail(preserveScale ? 'unsupported-scale' : 'unsupported-rounded', final);
   report.achievedWorkingMl = final.workingMl;
   report.brimMl = final.brimMl;
   report.absoluteResidualMl = Math.abs(final.workingMl - requestedWorkingMl);
@@ -111,6 +116,7 @@ export function solveCapacity(design, requestedWorkingMl, options = {}, evaluato
   const slack = requestedWorkingMl * RELATIVE_PRECISION;
   report.toleranceMl = slack;
   if (report.absoluteResidualMl > slack) {
+    if (preserveScale) return fail('precision-limit');
     const neighbors = [];
     for (const s of [Math.max(path.minimum, x - path.step), x + path.step]) {
       if (search.barrier && (s - search.barrier.x) * (x - search.barrier.x) <= 0) {
@@ -133,5 +139,5 @@ export function solveCapacity(design, requestedWorkingMl, options = {}, evaluato
     report.toleranceMl += Math.abs(toward - final.workingMl) / 2;
     if (report.absoluteResidualMl > report.toleranceMl) return fail('rounding-residual');
   }
-  return { ...report, ok: true, reason: search.reason, dimensions: rounded };
+  return { ...report, ok: true, reason: search.reason, dimensions: candidate };
 }

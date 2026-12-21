@@ -123,3 +123,17 @@ test('edit responses check held values, stored intention, lock and proportion pr
     }
   }
 });
+
+test.each([[flare, 'edit'], [active(legacy), 'generated-edit']])(
+  'a proportion toggle cannot install a resized profile %#', (source, operation) => {
+    const design = { ...source, preferences: { ...source.preferences, preserveProfileProportions: false } };
+    const intent = { ...edit('preserveProfileProportions', true), designId: design.id };
+    const { job, reply } = run(design, { operation, intent });
+    expect(reply.result.patch.dimensions).toEqual(design.dimensions);
+    expect(validateReply(job, reply)).toBe(true);
+    // Even a self-consistent measurement of the same source at a different
+    // construction size is ineligible for this preference-only command.
+    const other = { ...design, dimensions: { ...design.dimensions, diameter: 84 } };
+    const resized = run(other, { operation, intent });
+    expect(validateReply(job, { ticket: job.ticket, result: resized.reply.result })).toBe(false);
+  });

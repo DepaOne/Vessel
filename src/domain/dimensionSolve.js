@@ -22,7 +22,9 @@ export function constraintsFor(request, fixed, m) {
     c.brimMl ??= c.workingMl / (fillLevel / 100);
     c.branch = m.spill.branch;
   }
-  if (lockedAspect && m.source) c.aspect = 2 * m.source.radius / m.source.height;
+  // Preserve the accepted construction, independent of both the authored
+  // drawing and any extra material that contributes to the finished size.
+  if (lockedAspect) c.aspect = diameter / height;
   const count = axes.filter(key => c[key] != null).length;
   if (!hardVolume && (!count || !lockedAspect)) {
     c.held = c.height == null ? 'height' : c.diameter == null ? 'diameter' : null;
@@ -42,7 +44,6 @@ function alreadySatisfied(m, c) {
 
 // Validated Ware design in, independent prospective design out. An explicit
 // construction edit without a goal holds h,d and permits exterior-only repair.
-// An explicit P request alone restores authored proportions at measured H.
 export function solvePhysicalSize(design, request, options = {}, execution) {
   return runSizing(design, request, options, false, execution);
 }
@@ -136,8 +137,7 @@ function runSizing(design, request, options, verifyOnly, execution) {
   }) });
   if (!validDimensions(candidate.dimensions)) return finish('invalid-size', 'verification');
   const geometry = full(candidate);
-  const failure = verifySizing(fixed, candidate, last, constraints, measureErrors(last, constraints), directEdit) ||
-    (rimEdit && !last.material.available ? last.material.reason : null) ||
+  const failure = verifySizing(fixed, candidate, last, constraints, measureErrors(last, constraints), directEdit, intent) ||
     (geometry.construction === 'growth' && last.material.available ?
       checkGrowthSize(geometry, candidate, constraints) : null);
   return finish(failure, failure ? 'verification' : 'verified', candidate);

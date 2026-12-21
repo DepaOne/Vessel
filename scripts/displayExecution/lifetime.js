@@ -8,7 +8,7 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { createWorkerTransport } from '../../src/execution/workerTransport';
 import { displayTransfers } from '../../src/rendering/displayValidation';
 import { growthDesign } from '../../src/testFixtures/ordered/growthProfiles';
-import { button, check, frame, mount, number, open, project, range, ready, select, send, view, waitFor } from './studio';
+import { button, check, frame, mount, number, open, project, setControl, ready, select, send, view, waitFor } from './studio';
 
 const live = { workers: 0, observers: 0, contexts: 0, geometries: 0, materials: 0, composers: 0 };
 const total = { ...live, displays: 0, transferBytes: 0 };
@@ -163,7 +163,7 @@ async function exercise() {
     await open(project(growthDesign(cycle % 2 ? 'recess' : 'waist')));
     const canvas = view().querySelector('canvas');
     check(canvas, 'No first canvas');
-    range('height', 95);
+    setControl('height', 95);
     await ready();
     check(number('height') === 95, 'Height edit failed');
     select('Surface');
@@ -171,7 +171,7 @@ async function exercise() {
     select('Technical');
     await ready();
     check(live.composers === 1, 'Expected one technical composer');
-    range('height', 96);
+    setControl('height', 96);
     await ready();
     check(number('height') === 96 && live.composers === 1, 'Technical replacement failed');
     select('Wireframe');

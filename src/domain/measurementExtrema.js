@@ -16,19 +16,34 @@ export function profileBounds(points) {
 // 1c has already checked topology, clearance and signed area. Require its
 // exact one-ring indexing contract before using vertex indices as evidence.
 export function coversMaterial(boundary, exterior) {
-  const { vertices, edges } = boundary || {};
+  const { vertices, edges, rounding } = boundary || {};
   const n = exterior?.length;
   if (boundary?.closed !== true || boundary.orientation !== 'counterclockwise' ||
       boundary.units !== 'mm' || (boundary.rings && boundary.rings.length !== 1) ||
       !Number.isFinite(boundary.signedArea) || boundary.signedArea <= 0 ||
       !Array.isArray(vertices) || !Array.isArray(edges) || edges.length !== vertices.length ||
-      !(n >= 3) || vertices.length < n + 2) return false;
+      !(n >= 3)) return false;
+  const first = rounding ? rounding.first : n - 1;
+  const last = rounding ? rounding.last : n;
+  if (!Number.isInteger(first) || first < 1 || first >= n ||
+      !Number.isInteger(last) || last <= first || last > vertices.length - 2) return false;
+  if (rounding) {
+    // Only the end of the verified exterior may have been cut back. The
+    // surviving last edge must still lie on its recorded source segment.
+    const a = exterior[first - 1], b = exterior[first], p = vertices[first];
+    if (!p || !a || !b) return false;
+    const dx = b.x - a.x, dy = b.y - a.y, length = Math.hypot(dx, dy);
+    const t = ((p.x - a.x) * dx + (p.y - a.y) * dy) / length;
+    if (!(rounding.radius > 0 && first < rounding.outerCap && rounding.outerCap <= rounding.innerCap &&
+        rounding.innerCap < last && t > 0 && t <= length + 1e-9) ||
+        Math.abs((p.x - a.x) * dy - (p.y - a.y) * dx) > 1e-9 * length) return false;
+  }
   for (let i = 0; i < vertices.length; i++) {
     const p = vertices[i], e = edges[i];
     if (!Number.isFinite(p?.x) || p.x < 0 || !Number.isFinite(p.y) ||
         e?.from !== i || e.to !== (i + 1) % vertices.length) return false;
-    if (i < n && (p.x !== exterior[i].x || p.y !== exterior[i].y)) return false;
-    const role = i < n - 1 ? 'exterior' : i === n - 1 ? 'rim-closure' :
+    if (i < (rounding ? first : n) && (p.x !== exterior[i].x || p.y !== exterior[i].y)) return false;
+    const role = i < first ? 'exterior' : i < last ? 'rim-closure' :
       i === vertices.length - 1 ? 'axis-closure' : 'interior';
     if (e.role !== role) return false;
   }

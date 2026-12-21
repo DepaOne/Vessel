@@ -2,6 +2,7 @@ import React from 'react';
 import { createRoot } from 'react-dom/client';
 import '../../src/index.css';
 import App from '../../src/App';
+import { dragThreshold, fineScrubFactor, unitsPerPixelByParameter } from '../../src/components/numberScrubbing';
 import { readProject, versionDocument } from '../../src/utils/wareDocument';
 import defaultFile from '../../src/testFixtures/step0/default.json';
 
@@ -69,17 +70,59 @@ export function select(label) {
   input.click();
 }
 
-export function range(id, value) {
+// Direct entry exercises the visible field. Appearance still uses ranges
+// and colour pickers, which accept their changes during the input event.
+export function setControl(id, value, enter = false) {
   const input = document.getElementById(id);
   check(input && !input.disabled, 'Missing or disabled control ' + id);
-  input.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+  if (input.type === 'text') input.focus();
   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, value);
   input.dispatchEvent(new Event('input', { bubbles: true }));
-  input.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }));
+  if (enter) input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+  if (input.type === 'text') input.blur();
 }
 
 export function number(id) {
-  return +document.getElementById(id).parentElement.querySelector('input[type=number]').value;
+  const raw = document.getElementById(id).value;
+  check(raw !== '' && Number.isFinite(Number(raw)), 'No numerical value for ' + id);
+  return Number(raw);
+}
+
+// Replay the 3b.1 target series through the field's actual pointer handlers.
+export function scrub(node) {
+  const parameter = { thickness: 'wallThickness', volume: 'targetUsableVolume',
+    fillLevel: 'fillPercentage', 'rim-angle': 'rimAngle' }[node.id] ?? node.id;
+  const sensitivity = unitsPerPixelByParameter[parameter];
+  check(sensitivity, 'Unknown scrub parameter ' + parameter);
+  node.scrollIntoView({ block: 'center' });
+  const rect = node.getBoundingClientRect();
+  let x = rect.x + rect.width / 2, previous = number(node.id), first = true;
+  const pointer = (type, altKey = false) => node.dispatchEvent(new PointerEvent(type, {
+    bubbles: true, cancelable: true, pointerType: 'mouse', pointerId: 1, isPrimary: true, altKey,
+    button: 0, buttons: type === 'pointerup' ? 0 : 1, clientX: x, clientY: rect.y + rect.height / 2
+  }));
+  pointer('pointerdown');
+  return {
+    move(value) {
+      const dx = (value - previous) / sensitivity;
+      if (dx === 0) return;
+      const fine = first && Math.abs(dx) < dragThreshold + 1;
+      const pixels = fine ? dx / fineScrubFactor : dx;
+      // A 0.1° first move is only one fine pixel. Cross the click threshold
+      // and return to the requested value before the first animation frame.
+      if (first && Math.abs(pixels) < dragThreshold) {
+        const origin = x;
+        x += Math.sign(pixels) * (dragThreshold + 1);
+        pointer('pointermove', true);
+        x = origin;
+      }
+      x += pixels;
+      pointer('pointermove', fine);
+      previous = value;
+      first = false;
+    },
+    end: () => pointer('pointerup')
+  };
 }
 
 export async function open(doc) {

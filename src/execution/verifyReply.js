@@ -121,7 +121,7 @@ function verifiedPatch({ ticket: t, design, reference }, result) {
   if (!same(constraints, result.constraints) || !same(errors, result.residuals) ||
       Object.values(errors).some(error => !error.passed)) return false;
   if (!request && t.operation !== 'edit') return same(d, design.dimensions);
-  return verifySizing(fixed, { ...base, dimensions: d }, m, constraints, errors, !solving) === null;
+  return verifySizing(fixed, { ...base, dimensions: d }, m, constraints, errors, !solving, request) === null;
 }
 
 export function verifiedResult(job, result) {

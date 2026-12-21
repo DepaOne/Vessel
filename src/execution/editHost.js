@@ -85,6 +85,7 @@ export function createEditHost({ design, document, lockedWorkingMl = null, requi
     if (next) return next();
     if (gesture && !gesture.start) {
       gesture.start = session.current();
+      gesture.priorError = error;
       if (gesture.changed) { error = null; schedulePreview(previewMs); }
     }
     publish();
@@ -203,9 +204,10 @@ export function createEditHost({ design, document, lockedWorkingMl = null, requi
 
   function beginGesture(parameter) {
     if (disposed || draft || gesture || following) return null;
-    invalidate();
+    if (!confirmed()) invalidate();
     importReader = null;
-    const g = { parameter, changed: false, start: confirmed() ? null : session.current(), keys: new Set() };
+    const g = { parameter, changed: false, start: confirmed() ? null : session.current(),
+      priorError: error, keys: new Set() };
     gesture = g;
     transactionId++;
     function input(value) {
@@ -223,13 +225,25 @@ export function createEditHost({ design, document, lockedWorkingMl = null, requi
     function end(value) {
       if (g !== gesture) return false;
       if (value !== undefined) { g.value = value; g.changed = true; inputSequence++; }
-      const feedback = rangeFeedback;
+      if (!g.changed) return cancel();
+      // A release queued behind another final has no previews of its own.
+      // Let the preceding verified result replace its provisional feedback.
+      const feedback = g.start ? rangeFeedback : null;
       gesture = null;
-      invalidate();
-      if (!g.changed) return restoreCurrent();
+      if (!confirmed()) invalidate();
       return confirm(() => executeEdit(parameter, g.value, g.start, feedback));
     }
-    g.controls = Object.freeze({ input, end,
+    function cancel() {
+      if (g !== gesture) return false;
+      gesture = null;
+      // A preceding release still owns its final. Only revoke this gesture's
+      // replaceable samples and restore the last accepted packet.
+      if (confirmed()) { publish(); return true; }
+      invalidate();
+      error = g.priorError;
+      return restoreCurrent();
+    }
+    g.controls = Object.freeze({ input, end, cancel,
       keyDown(key) {
         if (g !== gesture || !navigationKeys.has(key)) return false;
         g.keys.add(key);

@@ -7,7 +7,7 @@ const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 
 // Translation-local compensated shoelace sum. Positive => material lies on the
 // left of each oriented boundary edge. No reordering or winding correction.
-function signedArea(vertices) {
+export function signedArea(vertices) {
   const origin = vertices[0];
   let sum = 0, compensation = 0;
   for (let i = 1; i < vertices.length - 1; i++) {
@@ -39,7 +39,7 @@ function follows(actual, expected) {
   return i === actual.length && j === expected.length;
 }
 
-function simple(vertices, options) {
+export function boundaryError(vertices, options) {
   const check = analyzeOrderedContourIntersections([...vertices, vertices[0]], options);
   if (!check.complete) return 'material-boundary-analysis-incomplete';
   if (check.proximities.length) return 'material-boundary-numerical-proximity';
@@ -82,7 +82,7 @@ export function validateGrowthSection(result, patches, thickness, options = {}) 
   if (matches.length !== 1) return fail('ambiguous-or-missing-rim-end');
   const cap = path.indexOf(matches[0]);
   evidence.capErrorMm = distance(path[cap], { x, y });
-  const actualError = simple(path, options);
+  const actualError = boundaryError(path, options);
   if (actualError) return fail(actualError);
   path[cap] = { x, y };
   if (cap < 1 || !follows(path.slice(0, cap + 1), [...profile, { x, y }])) return fail('exterior-or-rim-mismatch');
@@ -92,7 +92,7 @@ export function validateGrowthSection(result, patches, thickness, options = {}) 
   if (interior.length < 2 || interior.at(-1).x !== 0 || interior.at(-1).y <= profile[0].y ||
       interior.slice(0, -1).some(p => p.x <= 1e-8)) return fail('additional-or-invalid-axis-contact');
   const vertices = [...profile, ...interior];
-  const invalid = simple(vertices, options);
+  const invalid = boundaryError(vertices, options);
   if (invalid) return fail(invalid);
   const clearance = analyzeOrderedContourClearance(profile, interior, thickness, options);
   evidence.clearance = clearance;
