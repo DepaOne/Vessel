@@ -56,7 +56,7 @@ function directedSlots(ids, index) {
 // Only for preflighted, indexed lathe triangles. Keep insertion order and
 // matched slots, as repeated, coincident or reversed triangles can revisit
 // the same directed edge. A slot stores an index into the triangle stream.
-export function indexedEdges(geometry, degrees) {
+export function indexedEdges(geometry, degrees, keepMeridians = false) {
   const index = geometry.index.array;
   const position = geometry.attributes.position;
   const points = position.array;
@@ -67,6 +67,10 @@ export function indexedEdges(geometry, degrees) {
   const output = new Uint32Array(index.length);
   const normals = new Float64Array(index.length);
   const triangle = new Triangle(), normal = new Vector3(), previous = new Vector3();
+  // Three lays out each meridian as consecutive section vertices. At a
+  // pole, a collapsed triangle leaves one side indexed as a diagonal and
+  // the other as a meridian. Check both sides of the welded edge once.
+  const meridian = j => Math.abs(index[j] - index[next(j)]) === 1;
   let count = 0;
   for (let i = 0; i < index.length; i += 3) {
     const a = index[i], b = index[i + 1], c = index[i + 2];
@@ -81,7 +85,13 @@ export function indexedEdges(geometry, degrees) {
       const match = entries[reverse] - 1;
       if (match >= 0) {
         previous.fromArray(normals, match - match % 3);
-        if (normal.dot(previous) <= threshold) output[count++] = j;
+        const profileEdge = keepMeridians && (meridian(j) || meridian(match));
+        if (normal.dot(previous) <= threshold || profileEdge) {
+          output[count++] = j;
+          // Merged corners may revisit a welded meridian in reverse.
+          // Mark both directions drawn within the same bounded table.
+          if (profileEdge) entries[locate(u, v)] = -(j + 1);
+        }
         entries[reverse] *= -1;
         unmatched[match] = 0;
       } else {
@@ -106,8 +116,10 @@ export function indexedEdges(geometry, degrees) {
   return lines;
 }
 
-export function latheEdges(geometry, degrees) {
-  if (REVISION === '169' && geometry.attributes.position.count > 4096) return indexedEdges(geometry, degrees);
+export function latheEdges(geometry, degrees, keepMeridians = false) {
+  if (keepMeridians || (REVISION === '169' && geometry.attributes.position.count > 4096)) {
+    return indexedEdges(geometry, degrees, keepMeridians);
+  }
   const edges = new EdgesGeometry(geometry, degrees);
   const positions = edges.attributes.position.array;
   edges.dispose();

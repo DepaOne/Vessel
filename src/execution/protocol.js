@@ -51,7 +51,10 @@ export function createJob(input, fields = {}) {
     transactionId = 1, inputSequence = 1, modelSequence = 0, requestId = 1,
     operation = 'measure', intent = null, phase = 'final', lockedWorkingMl = null,
     geometryOptions = {}, maxEvaluations = MAX_EVALUATIONS,
-    heavy = profile.kind === 'bezier' || profile.points?.length > 257 || profile.legacySamples?.length > 257
+    // Ordinary editable profiles can drain on the warm worker. Reserve
+    // immediate retirement for known dense input, with a bounded grace
+    // period for unexpectedly expensive curves.
+    heavy = profile.editor?.anchors?.length > 257 || profile.points?.length > 257 || profile.legacySamples?.length > 257
   } = fields;
   const ticket = immutableGeometrySnapshot({
     protocol: PROTOCOL_VERSION, policy: POLICY, generation, session, lifetime, epoch,

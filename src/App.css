@@ -321,9 +321,24 @@ switch input:focus {
 }
 
 .inspector-view [role="alert"] {
-  margin-bottom: 0;
+  /* A failed preview must never move the track beneath a held pointer. */
+  position: fixed;
+  right: 332px;
+  top: 20px;
+  max-width: min(260px, calc(100vw - 380px));
+  margin: 0;
+  background: var(--panel-bg);
+  border: 1px solid var(--panel-border);
   border-left: 2px solid var(--text);
-  padding-left: 8px;
+  padding: 8px 12px;
+  pointer-events: none;
+}
+
+@media (max-width: 600px) {
+  .inspector-view [role="alert"] {
+    inset: auto 12px 12px;
+    max-width: none;
+  }
 }
 
 /* Inspector hierarchy */
@@ -500,6 +515,17 @@ switch input:focus {
 .import-point-data pre {
   max-height: 160px;
   overflow: auto;
+}
+
+.appearance-colors {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: end;
+  gap: 16px 12px;
+}
+
+.appearance-colors .control-group {
+  margin-bottom: 0;
 }
 
 .color-picker-wrapper {

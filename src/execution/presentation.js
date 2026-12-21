@@ -4,21 +4,23 @@ import { createJob } from './protocol';
 
 // Display requests borrow the execution scheduler's single replaceable slot.
 // A settled physical command never waits for, or depends on, a mesh.
-export function createPresentation({ presentation, adaptive, restoreMs, scheduler, nextId, publish }) {
-  let settings = null, revision = 0, pending = null, timer = null;
+export function createPresentation({ presentation, scheduler, nextId, publish, rememberDraft }) {
+  let settings = null, revision = 0, pending = null;
   let accepted = null, target = null, committed = null, visible = null, error = null;
   const state = () => ({ display: visible, displayPending: !!pending, displayError: error });
 
+  function markPending() {
+    if (visible && visible.freshness === 'current') {
+      visible = Object.freeze({ ...visible, freshness: 'pending', measurements: null });
+    }
+  }
+
   function invalidate() {
-    clearTimeout(timer);
-    timer = null;
     if (pending) scheduler.invalidatePreview();
     pending = null;
     target = null;
     error = null;
-    if (visible && visible.freshness === 'current') {
-      visible = Object.freeze({ ...visible, freshness: 'pending', measurements: null });
-    }
+    markPending();
   }
 
   function reset() {
@@ -26,10 +28,10 @@ export function createPresentation({ presentation, adaptive, restoreMs, schedule
     accepted = committed = visible = null;
   }
 
-  function request(quality) {
+  function request() {
     if (!settings || !target) return;
     const { design, measurements, fields, physicalRequestId } = target;
-    const spec = { ...settings, quality };
+    const spec = { ...settings, quality: 'full' };
     const job = createJob(design, { ...fields, requestId: nextId(), phase: 'preview',
       operation: 'display', displayMeasurements: measurements,
       intent: { physicalRequestId, presentationRevision: ++revision, spec } });
@@ -42,13 +44,7 @@ export function createPresentation({ presentation, adaptive, restoreMs, schedule
         visible = Object.freeze({ ticket, spec: ticket.intent.spec, measurements, payload: result.payload,
           validationMs, stats: result.stats, freshness: 'current' });
         if (target === accepted) committed = visible;
-        if (quality === 'preview' && fields.context === 'draft') {
-          timer = setTimeout(() => {
-            timer = null;
-            request('full');
-            publish();
-          }, restoreMs);
-        }
+        if (ticket.context === 'draft') rememberDraft(design, ticket);
       } else {
         error = result.reason;
         if (visible?.measurements !== measurements) visible = null;
@@ -66,7 +62,7 @@ export function createPresentation({ presentation, adaptive, restoreMs, schedule
     settings = style;
     target = previous;
     if (visible?.spec.mode !== style.mode) visible = null;
-    request('full');
+    request();
     publish();
     return true;
   }
@@ -79,7 +75,7 @@ export function createPresentation({ presentation, adaptive, restoreMs, schedule
       accepted = target;
       committed = null;
     }
-    request(adaptive && provisional && settings?.mode !== 'section' ? 'preview' : 'full');
+    request();
   }
 
   function restore() {
@@ -88,7 +84,7 @@ export function createPresentation({ presentation, adaptive, restoreMs, schedule
     visible = committed;
     if (settings && (!visible || visible.spec.mode !== settings.mode || visible.spec.roughness !== settings.roughness)) {
       visible = null;
-      request('full');
+      request();
     }
   }
 
@@ -103,5 +99,5 @@ export function createPresentation({ presentation, adaptive, restoreMs, schedule
     settings = { mode: presentation.mode, roughness: presentation.roughness ?? 0 };
     if (!validDisplaySpec({ ...settings, quality: 'full' })) throw new Error('Invalid display settings');
   }
-  return { state, invalidate, reset, restore, rejectDraft, set, show };
+  return { state, markPending, invalidate, reset, restore, rejectDraft, set, show };
 }

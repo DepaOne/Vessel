@@ -10,6 +10,7 @@ Read only documents relevant to the active task.
 | Document | Purpose and status |
 |---|---|
 | [Stage 2 roadmap](../WARE_STAGE_2.md) | Shared product/engineering direction, technical ownership decisions, build order and accumulated milestone notes. Future scope is not blanket authorization. |
+| [2C.2b.3b.1 interactive corrections](STAGE_2C2B3B1_INTERACTIVE_CORRECTIONS.md) | First owner review, centre visibility, full-quality live motion, appearance on Apply, locked slider feedback and browser measurements. Supersedes the 3b preview cadence and quality policy. |
 | [2C.2b.3b production integration](STAGE_2C2B3B_PRODUCTION_INTEGRATION.md) | Local integrated application, Manifold growth, physical sizing, rim settings, worker display preparation, compatibility, browser evidence and acceptance steps. |
 | [2C.2b.3a.8a isolated worker execution](STAGE_2C2B3A8A_WORKER_EXECUTION.md) | Checkpointed transaction host, replaceable worker, verification, failure handling and isolated browser results. |
 | [2C.2b.3a.7 physical sizing](STAGE_2C2B3A7_PHYSICAL_SIZING.md) | Checkpointed inverse solver, seven parameter intentions, transient locks, manual resize proposal, limits and regression evidence. |

@@ -6,7 +6,7 @@ been removed. OutlinePass's unwanted pattern fill remains disabled. Feature edge
 contour passes and output colour conversion are retained.
 
 `src/rendering/technicalStippleMaterial.js` retains the diagnostic object-position
-and normal varyings and its white/black fragment-colour path. A jittered 2D surface
+and normal varyings and blends the surface and dot colours. A jittered 2D surface
 candidate grid replaces the diagnostic's regular dots. Candidate positions, sizes
 and visibility ranks are deterministic; there is no time or screen-position seed.
 Cylindrical candidate identities wrap at the angular seam. Predominantly horizontal
@@ -24,7 +24,7 @@ participate naturally; normals are not flipped toward the camera. This is local
 normal-based shading, not cast shadows, ambient occlusion or PBR lighting.
 
 A directional strength of zero yields exactly the uniform population. Density zero
-allows directional marks alone. Both zero yield an unmarked white surface. Contrast
+allows directional marks alone. Both zero yield an unmarked solid fill. Contrast
 zero suppresses all marks. Lighting never modifies the background colour; only
 marks and their antialiased boundaries carry tone. At very high density or shading
 strength, populations naturally saturate and overlap.
@@ -33,10 +33,20 @@ strength, populations naturally saturate and overlap.
 
 | Control | Range | Default |
 |---|---|---|
+| Fill Color | Solid vessel surface | White |
+| Match stroke | Link the fill to Stroke Color | Off |
+| Stipple Color | Uniform and directional dots | Black |
 | Dot size | 0.05–4 relative size | 0.8 |
 | Uniform density | 0–30 (0–100% candidate occupancy) | 4 |
 | Contrast | 0–1 | 1 |
 | Directional stipple shading | 0–3 | 1 |
+
+In Technical, **Match stroke** links Fill Color to Stroke Color. Picking a
+fill directly breaks the link. Turning Match stroke off restores the last
+independent fill. Stipple Color stays independent throughout. The profile
+preview uses the same colours. Opening a project resets the two new colours
+and the link to their defaults and loads the project's existing stroke.
+Only the stroke is saved among these three colours.
 
 Candidate spacing is dimension-relative: let L = max(height, diameter), in mm.
 Spacing is L / 250 and nominal dot diameter is dot-size control × L / 500.
@@ -62,11 +72,14 @@ to planar mapping on horizontal regions can create a chart transition. These are
 known aesthetic review points, not geometry changes. No surface offset, capacity,
 profile, history or manufacturing logic was modified.
 
-Production build passes with existing warnings. Regression coverage includes
-independent contrast/density/size/shading routing, zero directional strength and
-transfer into the live editor preview. Automated tests do not compile a live GPU
-shader or establish visual quality. No screenshot comparisons were used; the next
-step is manual tuning against the archaeological illustration reference.
+On 21 December 2026 the [Chrome check](../scripts/displayExecution/browser.js)
+verified the rendered surface, matched stroke, white dots on dark fill and
+restoration of the original drawing. At zero contrast changing dot colour
+left the frame's RGB sum unchanged, while changing the fill still changed it.
+No geometry or display worker requests were issued for these controls.
+[Renderer tests](../src/rendering/vesselScene.test.jsx) cover in-place updates
+and retention through resizing. [Control tests](../src/TechnicalStippleControls.test.jsx)
+cover the live preview and history. Owner visual review remains pending.
 
 
 ## Dimension-relative recalibration

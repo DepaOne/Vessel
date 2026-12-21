@@ -36,10 +36,15 @@ export function createDraft(start, { active, changed, requestApply, cancel, flus
     to.push(model);
     return replace(from.pop());
   }
-  function present(result, ticket) {
+  // In a viewport, remember the last packet that actually made it through
+  // display preparation. A newer physical result may never reach the scene.
+  function remember(design, ticket) {
+    retained = Object.freeze({ design, sourceRevision: ticket.sourceRevision });
+  }
+  function present(result, ticket, hasDisplay) {
     if (result.ok) {
       const { height, diameter } = result.patch.dimensions;
-      retained = Object.freeze({ design: patchedDesign(model, result.patch), sourceRevision: ticket.sourceRevision });
+      if (!hasDisplay) remember(patchedDesign(model, result.patch), ticket);
       preview = Object.freeze({ freshness: 'current', ticket, measurements: result.measurements,
         proposedSize: Object.freeze({ height, diameter }) });
     } else if (result.reason === 'invalid-source' && retained) {
@@ -50,7 +55,7 @@ export function createDraft(start, { active, changed, requestApply, cancel, flus
     }
   }
   return {
-    model: () => model, sequence: () => sequence, preview: () => preview, present,
+    model: () => model, sequence: () => sequence, preview: () => preview, present, remember,
     controls: Object.freeze({
       change, flush: () => active() && flush(), undo: () => move(past, future), redo: () => move(future, past),
       apply(accepted) {

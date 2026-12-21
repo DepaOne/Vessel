@@ -107,7 +107,7 @@ test.each(['quality', 'revision', 'index', 'mode', 'bounds', 'position'])('rejec
   host.dispose();
 });
 
-test('invalidating restoration on draft change, cancellation during Apply and undo while presenting', () => {
+test('draft motion stays full quality, cancellation during Apply and undo revoke obsolete packets', () => {
   const { host, next, finish, read } = delayed(growthDesign('waist'), { graceMs: 0 });
   finish('display');
   const original = read().display;
@@ -116,8 +116,13 @@ test('invalidating restoration on draft change, cancellation during Apply and un
   draft.flush();
   finish('draft');
   finish('display');
-  expect(read().display.spec.quality).toBe('preview');
-  jest.advanceTimersByTime(100);
+  expect(read().display.spec.quality).toBe('full');
+  expect(read().display.payload.sectors).toBe(original.payload.sectors);
+  jest.advanceTimersByTime(200);
+  expect(read().displayPending).toBe(false);
+  draft.change(growthDesign('recess'));
+  draft.flush();
+  finish('draft');
   const obsolete = next('display');
   draft.change(growthDesign('waist', 1));
   draft.apply();
@@ -141,6 +146,87 @@ test('invalidating restoration on draft change, cancellation during Apply and un
   expect(read().display).toMatchObject({ spec: { quality: 'full' }, ticket: { epoch: 3 } });
   expect(read().undoCount).toBe(1);
   expect(read().display.measurements.material.height).toBeCloseTo(70, 7);
+  host.dispose();
+});
+
+test.each(['wireframe', 'technical', 'surface'])('sustained %s drag completes one frame then samples the newest input', mode => {
+  const { host, jobs, next, finish, read } = delayed(cylinder, { presentation: { mode, roughness: .01 } });
+  finish('display');
+  const start = read();
+  const g = host.beginGesture('height');
+  g.input(61);
+  jest.advanceTimersByTime(1);
+  const calculation = next('edit');
+  for (let i = 62; i < 80; i++) g.input(i);
+  calculation.deliver();
+  const packet = next('display');
+  for (let i = 80; i <= 100; i++) g.input(i);
+  expect(jobs).toHaveLength(0);
+  packet.deliver();
+  expect(read()).toMatchObject({ pending: true, preview: null, undoCount: 0,
+    display: { freshness: 'pending', measurements: null, spec: { mode, quality: 'full', roughness: .01 },
+      payload: { sectors: start.display.payload.sectors } } });
+  expect(read().display.payload).not.toBe(start.display.payload);
+  expect(read().rangeFeedback.measurements.material.height).toBeCloseTo(61);
+  const newest = next('edit');
+  expect(newest.job.ticket.intent.value).toBe(100);
+  expect(newest.job.design).toBe(calculation.job.design);
+  newest.deliver();
+  const superseded = next('display');
+  g.input(82);
+  g.end();
+  superseded.deliver();
+  expect(read().display.payload).toBe(packet.response.result.payload);
+  finish('edit');
+  finish('display');
+  expect(read()).toMatchObject({ undoCount: 1, rangeFeedback: null, display: { freshness: 'current',
+    measurements: { material: { height: 82 } }, spec: { mode, quality: 'full' } } });
+  expect(host.stats()).toMatchObject({ starts: 1, preemptions: 0 });
+  host.dispose();
+});
+
+test('a drawing edited during a solve may show motion but cannot confirm the older proposal', () => {
+  const { host, next, finish, read } = delayed();
+  finish('display');
+  const draft = host.beginDraft();
+  draft.change(growthDesign('recess'));
+  jest.advanceTimersByTime(1);
+  const a = next('draft');
+  draft.change(growthDesign('projection'));
+  a.deliver();
+  draft.change(growthDesign('beaker'));
+  finish('display');
+  expect(read()).toMatchObject({ preview: null, display: { freshness: 'pending', measurements: null } });
+  const last = next('draft');
+  expect(last.job.design).toBe(read().draft);
+  last.deliver();
+  finish('display');
+  expect(read().preview.ticket.sourceRevision).toBe(read().display.ticket.sourceRevision);
+  expect(read().display.freshness).toBe('current');
+  expect(read().undoCount).toBe(0);
+  host.dispose();
+});
+
+test('an invalid next sample retains the last displayed drawing without restoring its proposal', () => {
+  const { host, next, finish, read } = delayed();
+  finish('display');
+  const draft = host.beginDraft();
+  const good = growthDesign('recess');
+  draft.change(good);
+  jest.advanceTimersByTime(1);
+  const sample = next('draft');
+  draft.change({ ...good, profile: { ...good.profile, editor: { ...good.profile.editor, anchors: [] } } });
+  sample.deliver();
+  finish('display');
+  const visible = read().display;
+  finish('draft');
+  expect(read()).toMatchObject({ error: 'invalid-source', preview: { freshness: 'retained',
+    measurements: null, retained: { sourceRevision: visible.ticket.sourceRevision, design: good } },
+    display: { freshness: 'retained', measurements: null } });
+  expect(read().display.payload).toBe(visible.payload);
+  expect(draft.apply(read().preview)).toBe(false);
+  draft.cancel();
+  expect(read().design).toEqual(cylinder);
   host.dispose();
 });
 

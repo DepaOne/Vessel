@@ -15,8 +15,6 @@ export function updateStippleScale(uniforms, { height, diameter }, dotSize) {
 export function createTechnicalStippleMaterial({
   height, diameter, dotSize = 0.8, density = 4, contrast = 1, shadingStrength = 1
 }) {
-  // Only the sampling scale changes. The chart, candidate seeds, normal-based
-  // selection and ink output below remain the proven surface shader.
   const scale = { uSpacing: {}, uColumns: {}, uDotSize: {} };
   updateStippleScale(scale, { height, diameter }, dotSize);
   return new THREE.ShaderMaterial({
@@ -25,6 +23,8 @@ export function createTechnicalStippleMaterial({
     transparent: false,
     uniforms: {
       ...scale,
+      uFillColor: { value: new THREE.Color(0xffffff) },
+      uStippleColor: { value: new THREE.Color(0x000000) },
       uUniformDensity: { value: THREE.MathUtils.clamp(density / 30, 0, 1) },
       uContrast: { value: THREE.MathUtils.clamp(contrast, 0, 1) },
       uShadingStrength: { value: Math.max(0, shadingStrength) },
@@ -46,6 +46,8 @@ export function createTechnicalStippleMaterial({
       uniform float uDotSize;
       uniform float uUniformDensity;
       uniform float uContrast;
+      uniform vec3 uFillColor;
+      uniform vec3 uStippleColor;
       uniform float uShadingStrength;
       uniform vec3 uLightDirection;
       varying vec3 vObjectPosition;
@@ -96,7 +98,7 @@ export function createTechnicalStippleMaterial({
           }
         }
         // Illumination never colours the paper. All tonal structure is marks.
-        gl_FragColor = vec4(vec3(1.0 - uContrast * marks), 1.0);
+        gl_FragColor = vec4(mix(uFillColor, uStippleColor, uContrast * marks), 1.0);
         // The existing OutputPass performs output colour conversion once.
       }
     `

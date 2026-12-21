@@ -19,6 +19,7 @@ function addOutline(presentation, { scene, camera, renderer }, mount, mesh, stro
   outline.usePatternTexture = false;
   composer.addPass(outline);
   composer.addPass(new OutputPass());
+  return outline;
 }
 
 function fillGeometry(line, centerY) {
@@ -42,10 +43,18 @@ export function createVesselPresentation(runtime, mount, {
   const group = new THREE.Group();
   const ink = () => new THREE.LineBasicMaterial({ color: strokeColor || 0x363636, transparent: opacity < 1, opacity });
   const technical = renderMode === 'technical';
-  let disposed = false, base = null, mesh = null, lines = null, ring = null;
+  let disposed = false, base = null, mesh = null, lines = null, ring = null, outline = null;
 
   const presentation = {
     group, composer: null, replace,
+    setTechnicalColors(stroke, fill, stipple) {
+      if (!technical) return;
+      outline.visibleEdgeColor.set(stroke);
+      lines?.material.color.set(stroke);
+      ring?.material.color.set(stroke);
+      mesh.material.uniforms.uFillColor.value.set(fill);
+      mesh.material.uniforms.uStippleColor.value.set(stipple);
+    },
     setFillVisible(visible) { if (ring) ring.visible = visible; },
     dispose() {
       if (disposed) return;
@@ -83,7 +92,7 @@ export function createVesselPresentation(runtime, mount, {
         contrast: technicalGrainIntensity, shadingStrength: technicalShadingStrength
       }));
       group.add(mesh);
-      addOutline(presentation, runtime, mount, mesh, strokeColor);
+      outline = addOutline(presentation, runtime, mount, mesh, strokeColor);
     }
     if (lines) {
       lines.geometry.dispose();

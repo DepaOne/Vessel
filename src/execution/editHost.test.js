@@ -308,12 +308,18 @@ test('a newer move or local undo invalidates a delayed preview and pending Apply
   draft.change(measurementDesign('lowerReturn'));
   jobs[0].deliver();
   expect(host.getSnapshot()).toMatchObject({ pending: true, preview: null });
+  // Freeing the slot immediately starts the newest drawing. Neither that
+  // sample nor the Apply it precedes can outlive the subsequent local undo.
+  expect(jobs[1].job.ticket.operation).toBe('draft');
   draft.apply();
+  expect(jobs[2].job.ticket.operation).toBe('apply');
   draft.undo();
   jobs[1].deliver();
+  jobs[2].deliver();
   expect(host.getSnapshot()).toMatchObject({ draft: flare, design: base, error: null, undoCount: 0 });
   draft.apply();
-  jobs[2].deliver();
+  expect(jobs[3].job.design).toEqual(flare);
+  jobs[3].deliver();
   expect(host.getSnapshot()).toMatchObject({ draft: null, design: flare, undoCount: 1 });
   host.dispose();
 });

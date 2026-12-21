@@ -44,6 +44,27 @@ function reference(adapted, { mode, roughness }) {
     edges: edges?.attributes.position.array ?? new Float32Array(0) };
 }
 
+// Ordered wireframes draw Three's crease lines plus each connected
+// meridian once. Compare undirected edges with Three's seam/pole weld.
+function matchesWireframe({ position, index, edges }, creases) {
+  const line = (data, offset) => {
+    const point = i => [0, 1, 2].map(k => Math.round(data[i + k] * 1e4)).join(',');
+    return [point(offset), point(offset + 3)].sort().join('|');
+  };
+  const expected = new Set();
+  for (let i = 0; i < creases.length; i += 6) expected.add(line(creases, i));
+  for (let i = 0; i < index.length; i += 3) {
+    for (let j = 0; j < 3; j++) {
+      const a = index[i + j], b = index[i + (j + 1) % 3];
+      if (Math.abs(a - b) === 1) expected.add(line(position, 3 * Math.min(a, b)));
+    }
+  }
+  for (let i = 0; i < edges.length; i += 6) {
+    if (!expected.delete(line(edges, i))) return false;
+  }
+  return expected.size === 0;
+}
+
 test.each([
   ['default', active(cup), spec('wireframe')],
   ['legacy', active(legacy), spec('technical')],
@@ -57,7 +78,7 @@ test.each([
   ['exterior only', measurementDesign('flare', { rimRadius: 3 }), spec('technical')],
   ['smooth', smoothWaist(6), spec('wireframe', .1)],
   ['dense', bowlDesign(1025), spec('surface')]
-])('%s full-quality section and mesh reproduce reference bytes', (_, design, style) => {
+])('%s full-quality section, mesh and lines match the reference', (_, design, style) => {
   const result = deriveDesignGeometry(design);
   const original = JSON.stringify(result.physicalMeasurements);
   const adapted = prepareDerivedGeometry(result);
@@ -71,7 +92,9 @@ test.each([
   for (const [key, array] of Object.entries(exact)) {
     const actual = p[key] ?? new Float32Array(0);
     expect(actual.constructor).toBe(array.constructor);
-    expect(Buffer.from(actual.buffer).equals(Buffer.from(array.buffer))).toBe(true);
+    const matches = key === 'edges' && p.ordered && style.mode === 'wireframe' ?
+      matchesWireframe(p, array) : Buffer.from(actual.buffer).equals(Buffer.from(array.buffer));
+    expect(matches).toBe(true);
   }
   expect(JSON.stringify(result.physicalMeasurements)).toBe(original);
 });

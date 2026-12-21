@@ -40,6 +40,18 @@ const messages = {
 const explain = reason => reason && (messages[reason] || 'Edit unavailable · ' + reason.replaceAll('-', ' '));
 const mm = number => Number(number.toFixed(5));
 
+function ColorPicker({ id, label, value, onChange }) {
+  return (
+    <div className="control-group">
+      <label htmlFor={id}>{label}</label>
+      <div className="color-picker-wrapper">
+        <input type="color" id={id} value={value} onChange={event => onChange(event.target.value)} />
+        <span className="color-value">{value}</span>
+      </div>
+    </div>
+  );
+}
+
 function App({ createTransport = createWorkerTransport }) {
   const [state, setState] = useState(null);
   useLayoutEffect(() => {
@@ -67,6 +79,10 @@ function Studio({ host, snapshot }) {
   const [activeView, setActiveView] = useState('3D');
   const [strokeColor, setStrokeColor] = useState('#363636');
   const [pathStrokeColor, setPathStrokeColor] = useState('#363636');
+  const [fillColor, setFillColor] = useState('#ffffff');
+  const [matchStroke, setMatchStroke] = useState(false);
+  const [technicalStippleColor, setTechnicalStippleColor] = useState('#000000');
+  const technicalFillColor = matchStroke ? strokeColor : fillColor;
   const [zoom, setZoom] = useState(1);
   const [viewport, setViewport] = useState(windowSize);
   const [renderMode, setRenderMode] = useState('wireframe');
@@ -82,9 +98,11 @@ function Studio({ host, snapshot }) {
   const [materialRoughness, setMaterialRoughness] = useState(0.8);
   const [flatShading, setFlatShading] = useState(false);
   const current = () => host.getSnapshot().session === sessionId;
-  const m = snapshot.preview?.freshness === 'current' && !isEditing ?
-    snapshot.preview.measurements : snapshot.measurements;
-  const shown = (!isEditing && snapshot.preview?.patch?.dimensions) || dimensions;
+  // A range owns its raw input. Keep the last verified compensation visible
+  // between samples, without feeding it back into the solver or history.
+  const feedback = isEditing ? null : snapshot.rangeFeedback;
+  const m = feedback?.measurements ?? snapshot.measurements;
+  const shown = feedback?.patch.dimensions ?? dimensions;
   const { thickness, rimRadius, fillLevel, rimMode = 'normal', rimAngle = 0 } = shown;
   const height = m?.material.height ?? m?.exterior.height ?? shown.height;
   const diameter = m?.material.diameter ?? m?.exterior.diameter ?? shown.diameter;
@@ -96,7 +114,7 @@ function Studio({ host, snapshot }) {
   const locked = lockedWorkingMl !== null;
   const waiting = snapshot.pending || snapshot.displayPending;
   const busy = snapshot.confirming;
-  const appearance = { strokeColor, zoom, renderMode, technicalGrainIntensity, technicalGrainScale,
+  const appearance = { strokeColor, technicalFillColor, technicalStippleColor, zoom, renderMode, technicalGrainIntensity, technicalGrainScale,
     technicalStippleDensity, technicalShadingStrength, showFillLine, showDimensions,
     onDimensionsChange: setShowDimensions, roughness, opacity, metalness, materialRoughness, flatShading };
 
@@ -131,6 +149,9 @@ function Studio({ host, snapshot }) {
     setFlatShading(patch.flatShading);
     setStrokeColor(patch.strokeColor);
     setPathStrokeColor(patch.pathStrokeColor);
+    setFillColor('#ffffff');
+    setMatchStroke(false);
+    setTechnicalStippleColor('#000000');
     host.setPresentation({ mode: patch.activeView === '2D' ? 'section' : patch.renderMode, roughness });
     host.measure();
     return true;
@@ -257,7 +278,8 @@ function Studio({ host, snapshot }) {
           geometryDesign={design} geometrySessionId={sessionId} customProfile={customProfile}
           sectionKind={sectionKind} editableProfile={editableProfile} mirror={mirror} lockRight={lockRight}
           height={dimensions.height} diameter={dimensions.diameter}
-          thickness={thickness} rimRadius={rimRadius} fillLevel={fillLevel} {...appearance} />
+          thickness={thickness} rimRadius={rimRadius} fillLevel={fillLevel}
+          onRenderModeChange={setRenderMode} {...appearance} />
       )}
       <div className="container" hidden={isEditing} style={isEditing ? { display: 'none' } : undefined}>
         <div className="visualization-container" aria-busy={waiting}
@@ -293,23 +315,13 @@ function Studio({ host, snapshot }) {
             </div>
           ) : (
             <div className="three-d-container">
-              <Cylinder display={display}
+              <Cylinder {...appearance} display={display}
                 diameter={diameter}
                 height={height}
                 thickness={thickness}
                 rimRadius={rimRadius}
-                strokeColor={strokeColor}
-                zoom={zoom}  // Pass zoom for 3D camera control
-                renderMode={renderMode}
-                technicalGrainIntensity={technicalGrainIntensity} technicalGrainScale={technicalGrainScale} technicalStippleDensity={technicalStippleDensity} technicalShadingStrength={technicalShadingStrength}
-                showFillLine={showFillLine} showDimensions={showDimensions} onDimensionsChange={setShowDimensions}
                 fillLine={fillLine}
-                roughness={roughness}
                 customProfile={customProfile} sectionKind={sectionKind}
-                opacity={opacity}
-                metalness={metalness}
-                materialRoughness={materialRoughness}
-                flatShading={flatShading}
               />
             </div>
           )}
@@ -322,10 +334,6 @@ function Studio({ host, snapshot }) {
               <div className="view-options" role="radiogroup" aria-label="View">
                 <label><input type="radio" name="view" checked={activeView === '2D'} onChange={() => setActiveView('2D')} /> 2D</label>
                 <label><input type="radio" name="view" checked={activeView === '3D'} onChange={() => setActiveView('3D')} /> 3D</label>
-              </div>
-              <div className="history-controls" role="group" aria-label="Design history">
-                <button type="button" onClick={undoDesign} disabled={!canUndoDesign(host.history(), design.id)}>Undo</button>
-                <button type="button" onClick={redoDesign} disabled={!canRedoDesign(host.history(), design.id)}>Redo</button>
               </div>
               {geometryError && <p className="control-note" role="alert">{geometryError}</p>}
             </div>
@@ -350,59 +358,6 @@ function Studio({ host, snapshot }) {
                 </div>
               )}
             </section>
-            <section className="inspector-section" aria-labelledby="section-capacity">
-              <h2 id="section-capacity">Capacity</h2>
-              <SliderWithInput
-                id="volume"
-                label="Volume (mL)"
-                min={1}
-                max={10000}
-                value={historical ? volume : achieved === null ? '' : mm(volume)}
-                disabled={!historical && achieved === null}
-                onChange={updateFromVolume}
-                onInteractionStart={() => beginParameterTransaction('targetUsableVolume')}
-                onInteractionEnd={commitParameterTransaction}
-              />
-              {!historical && (
-                <div className="control-group">
-                  <label><input type="checkbox" checked={locked} disabled={!locked && !(achieved > 0)}
-                    onChange={event => edit('lockVolume', event.target.checked)} /> Lock Volume</label>
-                </div>
-              )}
-              <div className="capacity-readout">
-                {historical && <>Historical profile · nominal dimensions<br />Volume control sets the saved target.<br /></>}
-                {calculatedCapacity === null ? <>Capacity unavailable{m?.capacity.reason &&
-                  ' · ' + m.capacity.reason.replaceAll('-', ' ')}</> :
-                  <>{ordered ? 'Geometric brim' : 'Calculated capacity'}: {calculatedCapacity.toFixed(1)} mL
-                    <br />At {fillLevel}% fill: {achieved.toFixed(1)} mL</>}
-                <br />Requested Volume · {mm(shown.volume)} mL
-                {locked && <><br />Locked Volume · {mm(lockedWorkingMl)} mL</>}
-                {m?.spill.available && <><br />Spill height · {mm(m.spill.z)} mm
-                  <br />Opening at spill · Ø {mm(2 * m.opening.radius)} mm</>}
-                {m?.terminal.available && m.terminal.z !== null && <><br />Terminal · {mm(m.terminal.z)} mm</>}
-              </div>
-              <SliderWithInput
-                id="fillLevel"
-                label="Fill level (%)"
-                min={1}
-                max={100}
-                value={fillLevel}
-                onChange={updateFillLevel}
-                onInteractionStart={() => beginParameterTransaction('fillPercentage')}
-                onInteractionEnd={commitParameterTransaction}
-              />
-              <div className="control-group">
-                <label>
-                  <input
-                    type="checkbox"
-                    disabled={ordered}
-                    checked={!ordered && showFillLine}
-                    onChange={event => setShowFillLine(event.target.checked)}
-                  />
-                  Show fill line
-                </label>
-              </div>
-            </section>
             <section className="inspector-section" aria-labelledby="section-dimensions">
               <h2 id="section-dimensions">Dimensions</h2>
               {ordered && !m?.material.available && <p className="control-note">Exterior measurements only</p>}
@@ -416,7 +371,7 @@ function Studio({ host, snapshot }) {
                 disabled={ordered && !m?.material.available}
                 onChange={updateDiameterFromHeight}
                 onInteractionStart={() => beginParameterTransaction('height')}
-                onInteractionEnd={commitParameterTransaction}
+                confirming={busy} onInteractionEnd={commitParameterTransaction}
               />
               <SliderWithInput
                 id="diameter"
@@ -428,7 +383,7 @@ function Studio({ host, snapshot }) {
                 disabled={ordered && !m?.material.available}
                 onChange={updateHeightFromDiameter}
                 onInteractionStart={() => beginParameterTransaction('diameter')}
-                onInteractionEnd={commitParameterTransaction}
+                confirming={busy} onInteractionEnd={commitParameterTransaction}
               />
               {customProfile !== null && (
                 <div className="control-group">
@@ -451,7 +406,7 @@ function Studio({ host, snapshot }) {
                 value={thickness}
                 onChange={updateThickness}
                 onInteractionStart={() => beginParameterTransaction('wallThickness')}
-                onInteractionEnd={commitParameterTransaction}
+                confirming={busy} onInteractionEnd={commitParameterTransaction}
               />
               {ordered && <>
                 <div className="control-group">
@@ -465,7 +420,7 @@ function Studio({ host, snapshot }) {
                 {rimMode === 'custom' && <SliderWithInput id="rim-angle" label="Termination angle (°)"
                   value={rimAngle} min={-70} max={70} step={0.1} onChange={value => edit('rimAngle', value)}
                   onInteractionStart={() => beginParameterTransaction('rimAngle')}
-                  onInteractionEnd={commitParameterTransaction} />}
+                  confirming={busy} onInteractionEnd={commitParameterTransaction} />}
                 {rimRadius > 0 && <p className="control-note">Set roundness to zero for material growth.</p>}
               </>}
               {(!ordered || rimRadius > 0) && <SliderWithInput
@@ -477,17 +432,61 @@ function Studio({ host, snapshot }) {
                 value={rimRadius}
                 onChange={updateRimRadius}
                 onInteractionStart={() => beginParameterTransaction('rimRadius')}
-                onInteractionEnd={commitParameterTransaction}
+                confirming={busy} onInteractionEnd={commitParameterTransaction}
               />}
+            </section>
+            <section className="inspector-section" aria-labelledby="section-capacity">
+              <h2 id="section-capacity">Capacity</h2>
               <SliderWithInput
-                id="roughness"
-                label="Surface Roughness"
-                min={0}
-                max={0.1}
-                step={0.005}
-                value={roughness}
-                onChange={setRoughness}
+                id="volume"
+                label="Volume (mL)"
+                min={1}
+                max={10000}
+                value={historical ? volume : achieved === null ? '' : mm(volume)}
+                disabled={!historical && achieved === null}
+                onChange={updateFromVolume}
+                onInteractionStart={() => beginParameterTransaction('targetUsableVolume')}
+                confirming={busy} onInteractionEnd={commitParameterTransaction}
               />
+              {!historical && (
+                <div className="control-group">
+                  <label><input type="checkbox" checked={locked} disabled={!locked && !(achieved > 0)}
+                    onChange={event => edit('lockVolume', event.target.checked)} /> Lock Volume</label>
+                </div>
+              )}
+              <SliderWithInput
+                id="fillLevel"
+                label="Fill level (%)"
+                min={1}
+                max={100}
+                value={fillLevel}
+                onChange={updateFillLevel}
+                onInteractionStart={() => beginParameterTransaction('fillPercentage')}
+                confirming={busy} onInteractionEnd={commitParameterTransaction}
+              />
+              <div className="control-group">
+                <label>
+                  <input
+                    type="checkbox"
+                    disabled={ordered}
+                    checked={!ordered && showFillLine}
+                    onChange={event => setShowFillLine(event.target.checked)}
+                  />
+                  Show fill line
+                </label>
+              </div>
+              <div className="capacity-readout">
+                {historical && <>Historical profile · nominal dimensions<br />Volume control sets the saved target.<br /></>}
+                {calculatedCapacity === null ? <>Capacity unavailable{m?.capacity.reason &&
+                  ' · ' + m.capacity.reason.replaceAll('-', ' ')}</> :
+                  <>{ordered ? 'Geometric brim' : 'Calculated capacity'}: {calculatedCapacity.toFixed(1)} mL
+                    <br />At {fillLevel}% fill: {achieved.toFixed(1)} mL</>}
+                <br />Requested Volume · {mm(shown.volume)} mL
+                {locked && <><br />Locked Volume · {mm(lockedWorkingMl)} mL</>}
+                {m?.spill.available && <><br />Spill height · {mm(m.spill.z)} mm
+                  <br />Opening at spill · Ø {mm(2 * m.opening.radius)} mm</>}
+                {m?.terminal.available && m.terminal.z !== null && <><br />Terminal · {mm(m.terminal.z)} mm</>}
+              </div>
             </section>
             <section className="inspector-section" aria-labelledby="section-appearance">
               <h2 id="section-appearance">Appearance</h2>
@@ -585,17 +584,27 @@ function Studio({ host, snapshot }) {
                   </div>
                 </>)}
               </>)}
-              <div className="control-group">
-                <label htmlFor="strokeColor">Stroke Color</label>
-                <div className="color-picker-wrapper">
-                  <input
-                    type="color"
-                    id="strokeColor"
-                    value={strokeColor}
-                    onChange={(e) => setStrokeColor(e.target.value)}
-                  />
-                  <span className="color-value">{strokeColor}</span>
-                </div>
+              <SliderWithInput
+                id="roughness"
+                label="Surface Roughness"
+                min={0}
+                max={0.1}
+                step={0.005}
+                value={roughness}
+                onChange={setRoughness}
+              />
+              <div className="appearance-colors">
+                <ColorPicker id="strokeColor" label="Stroke Color" value={strokeColor} onChange={setStrokeColor} />
+                {activeView === '3D' && renderMode === 'technical' && (<>
+                  <ColorPicker id="technicalFillColor" label="Fill Color" value={technicalFillColor}
+                    onChange={color => { setFillColor(color); setMatchStroke(false); }} />
+                  <ColorPicker id="technicalStippleColor" label="Stipple Color" value={technicalStippleColor}
+                    onChange={setTechnicalStippleColor} />
+                  <div className="control-group">
+                    <label><input type="checkbox" checked={matchStroke}
+                      onChange={event => setMatchStroke(event.target.checked)} /> Match stroke</label>
+                  </div>
+                </>)}
               </div>
             </section>
             <section className="inspector-section" aria-labelledby="section-viewport">
@@ -612,6 +621,12 @@ function Studio({ host, snapshot }) {
             </section>
           </div>
           <ProjectFiles sessionId={sessionId} getProject={getProject} onLoad={loadProject} />
+          <div className="inspector-view">
+            <div className="history-controls" role="group" aria-label="Design history">
+              <button type="button" onClick={undoDesign} disabled={!canUndoDesign(host.history(), design.id)}>Undo</button>
+              <button type="button" onClick={redoDesign} disabled={!canRedoDesign(host.history(), design.id)}>Redo</button>
+            </div>
+          </div>
         </div>
       </div>
     </div>

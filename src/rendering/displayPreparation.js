@@ -33,7 +33,10 @@ function meshArrays(points, sectors, section) {
   try {
     geometry.translate(0, -section.frame.centerY, 0);
     applyRoughness(geometry, section.roughness);
-    const edges = section.mode === 'surface' ? null : latheEdges(geometry, section.mode === 'technical' ? 18 : 1);
+    // Wireframe has no filled mesh. Keep the complete ordered profile at
+    // each azimuth, even where shallow slopes fall below the crease angle.
+    const edges = section.mode === 'surface' ? null :
+      latheEdges(geometry, section.mode === 'technical' ? 18 : 1, section.ordered && section.mode === 'wireframe');
     const { position, normal, uv } = geometry.attributes;
     return { position: position.array, normal: normal.array, uv: uv.array,
       index: geometry.index.array, edges };

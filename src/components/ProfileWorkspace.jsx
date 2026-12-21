@@ -30,9 +30,9 @@ function PreviewReadout({ snapshot, fillLevel }) {
 }
 
 export default function ProfileWorkspace({ host, snapshot, transaction, geometryDesign, customProfile, editableProfile,
-  sectionKind, mirror, lockRight, height, diameter, thickness, fillLevel, showFillLine, renderMode = 'wireframe',
-  roughness = 0, ...appearance }) {
-  const [mode, setMode] = useState(renderMode === 'section' ? 'wireframe' : renderMode);
+  sectionKind, mirror, lockRight, height, diameter, thickness, fillLevel, onRenderModeChange, ...appearance }) {
+  const { renderMode: mode = 'wireframe', roughness = 0 } = appearance;
+  const initialMode = useRef(mode);
   const [initialModel] = useState(() => identifyEditor(
     createEditorModel(customProfile, editableProfile, height, diameter, mirror, lockRight, sectionKind)));
   const previous = useRef(initialModel);
@@ -72,6 +72,11 @@ export default function ProfileWorkspace({ host, snapshot, transaction, geometry
     }, { recordHistory: false });
   }, [transaction, geometryDesign, initialModel]);
 
+  function cancel() {
+    // Studio owns the live mode. Only Cancel rolls back that view preference.
+    if (transaction.cancel()) onRenderModeChange(initialMode.current);
+  }
+
   function apply() {
     if ((locked || replaceHistorical) && !confirm) {
       setConfirm(true);
@@ -85,7 +90,7 @@ export default function ProfileWorkspace({ host, snapshot, transaction, geometry
   return (
     <div className="profile-workspace">
       <ProfileEditor diagnosticThickness={thickness} initialModel={initialModel}
-        onChange={onChange} onFlush={transaction.flush} onApply={apply} onCancel={transaction.cancel}
+        onChange={onChange} onFlush={transaction.flush} onApply={apply} onCancel={cancel}
         applyDisabled={snapshot.confirming || (confirm && locked && !ready)}
         applyLabel={!confirm ? 'Apply profile' : locked ? 'Confirm resized profile' : 'Confirm profile replacement'}
         preview={(
@@ -94,7 +99,7 @@ export default function ProfileWorkspace({ host, snapshot, transaction, geometry
             <span className="editor-eyebrow">Live 3D preview</span>
             <div className="preview-mode-options" role="group" aria-label="3D preview mode">
               {modes.map(([value, label]) => (
-                <button key={value} aria-pressed={mode === value} onClick={() => setMode(value)}>{label}</button>
+                <button key={value} aria-pressed={mode === value} onClick={() => onRenderModeChange(value)}>{label}</button>
               ))}
             </div>
           </header>
@@ -111,8 +116,7 @@ export default function ProfileWorkspace({ host, snapshot, transaction, geometry
               {locked && (ready ? `Resize to ${preview.measurements.material.height.toFixed(2)} × ${preview.measurements.material.diameter.toFixed(2)} mm to keep ${snapshot.lockedWorkingMl.toFixed(2)} mL?` :
                 snapshot.error ? 'No verified resize is available.' : 'Checking the locked volume…')}
             </p>}
-            <PreviewCylinder {...appearance} preserveDraftView renderMode={mode} display={display}
-              roughness={roughness} showFillLine={showFillLine} />
+            <PreviewCylinder {...appearance} preserveDraftView display={display} />
           </div>
           <footer className="preview-readout">
             <PreviewReadout snapshot={snapshot} fillLevel={fillLevel} />

@@ -1,15 +1,21 @@
-import React, { useRef, useState } from 'react';
+import React, { useLayoutEffect, useRef, useState } from 'react';
 
 const navigation = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End']);
 
 export default function SliderWithInput({ id, label, min, max, step = 1, value, onChange,
-  disabled = false, onInteractionStart, onInteractionEnd }) {
+  disabled = false, confirming = false, onInteractionStart, onInteractionEnd }) {
   // Native text stays local until confirmation. One held range gesture has
   // one immutable start, even across multiple keys and asynchronous previews.
   const [text, setText] = useState(null);
   const [range, setRange] = useState(null);
   const active = useRef(false);
   const keys = useRef(new Set());
+  // The host may still be checking the release, including behind an earlier
+  // confirmation. Show the request until settlement, then accept or revert once.
+  useLayoutEffect(() => {
+    if (range?.released && !confirming) setRange(null);
+  }, [range, confirming]);
+  const shown = range?.value ?? value;
   function begin() {
     if (active.current) return;
     active.current = true;
@@ -19,7 +25,7 @@ export default function SliderWithInput({ id, label, min, max, step = 1, value, 
     if (!active.current) return;
     active.current = false;
     keys.current.clear();
-    setRange(null);
+    setRange(current => current && { ...current, released: true });
     onInteractionEnd?.();
   }
   function commit(raw) {
@@ -33,10 +39,10 @@ export default function SliderWithInput({ id, label, min, max, step = 1, value, 
     <div className="slider-with-input">
       <label htmlFor={id}>{label}</label>
       <div className="slider-input-wrapper">
-        <input type="range" id={id} min={min} max={max} step={step} value={range ?? value} disabled={disabled}
+        <input type="range" id={id} min={min} max={max} step={step} value={shown} disabled={disabled}
           onChange={event => {
             const next = event.target.valueAsNumber;
-            if (active.current) setRange(next);
+            if (active.current) setRange({ value: next });
             onChange(next);
           }}
           onPointerDown={event => { if (event.isTrusted) event.target.setPointerCapture?.(event.pointerId); begin(); }}
@@ -48,7 +54,7 @@ export default function SliderWithInput({ id, label, min, max, step = 1, value, 
           }}
           onKeyUp={event => { if (keys.current.delete(event.key) && !keys.current.size) end(); }}
         />
-        <input type="number" aria-label={label} value={text ?? range ?? value}
+        <input type="number" aria-label={label} value={text ?? shown}
           onChange={event => {
             const raw = event.target.value;
             if (raw === '' || event.target === document.activeElement) setText(raw);

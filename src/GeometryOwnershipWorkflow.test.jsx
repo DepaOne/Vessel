@@ -60,6 +60,22 @@ test('physical edits publish immutable designs and a matching display. View chan
   expect(mockDisplay.ticket.epoch).toBe(latest().ticket.epoch);
 });
 
+test('draft mode changes only prepare buffers and Cancel restores the original view', () => {
+  const latest = studio();
+  click('Edit profile');
+  publishDraft(mockEditor, mockEditor.initialModel);
+  const draft = latest();
+  click('Technical');
+  expect(latest()).toBe(draft);
+  expect(mockDisplay.stats.derivations).toBe(0);
+  expect(mockDisplay.payload.mode).toBe('technical');
+  click('Cancel draft');
+  expect(latest()).toBe(draft);
+  expect(mockDisplay.payload.mode).toBe('wireframe');
+  expect(screen.getByRole('radio', { name: 'Wireframe' })).toBeChecked();
+  expect(screen.getByRole('button', { name: 'Undo' })).toBeDisabled();
+});
+
 test('draft publications use their own source and restore committed ownership on cancellation', () => {
   studio();
   const committed = mockDisplay;

@@ -96,6 +96,35 @@ async function pixels(canvas) {
   return result;
 }
 
+async function technicalColors(canvas, draws) {
+  const fill = find('#technicalFillColor'), stroke = find('#strokeColor');
+  const displays = report.displays;
+  check(fill.value === '#ffffff' && fill.getBoundingClientRect().y === stroke.getBoundingClientRect().y,
+    'Expected white Technical fill beside stroke');
+  await change('technicalFillColor', '#ed9742');
+  draws.independentFill = await pixels(canvas);
+  check(draws.independentFill.luminance < draws.Technical.luminance, 'Technical fill did not change');
+  await choose('Match stroke');
+  draws.matchedFill = await pixels(canvas);
+  check(fill.value === stroke.value && draws.matchedFill.luminance !== draws.independentFill.luminance,
+    'Technical fill did not match stroke');
+  await change('technicalStippleColor', '#ffffff');
+  draws.lightDots = await pixels(canvas);
+  check(fill.value === stroke.value && draws.lightDots.luminance > draws.matchedFill.luminance,
+    'White dots did not lighten the matched surface');
+  await change('technicalGrainIntensity', 0);
+  draws.noDots = await pixels(canvas);
+  await change('technicalStippleColor', '#000000');
+  check((await pixels(canvas)).luminance === draws.noDots.luminance, 'Dot colour affected the unmarked surface');
+  await choose('Match stroke');
+  check(fill.value === '#ed9742' && (await pixels(canvas)).luminance !== draws.noDots.luminance,
+    'Unmatched fill did not restore the custom surface');
+  await change('technicalFillColor', '#ffffff');
+  await change('technicalGrainIntensity', 1);
+  check((await pixels(canvas)).luminance === draws.Technical.luminance && report.displays === displays,
+    'Technical colour changes did not restore the original drawing in place');
+}
+
 async function modes(canvas) {
   step = 'Camera and rendering';
   const physical = report.physical;
@@ -107,6 +136,7 @@ async function modes(canvas) {
     draws[label] = await pixels(canvas);
   }
   check(new Set(Object.values(draws).map(draw => draw.luminance)).size === 3, 'Unchanged framebuffer across modes');
+  await technicalColors(canvas, draws);
   for (const name of ['Top', 'Fit', 'Default']) {
     button(name, view()).click();
     await ready();

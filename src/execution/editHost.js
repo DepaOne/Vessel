@@ -14,8 +14,8 @@ const navigationKeys = new Set(['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight
 // Isolated main-thread owner. Only this host installs answers. A queued
 // command stores the intention until the preceding final has settled.
 export function createEditHost({ design, document, lockedWorkingMl = null, requiresSaveAs, original,
-  createTransport = createSyncTransport, onChange = () => {}, previewMs = 16, draftMs = 120,
-  geometryOptions = {}, maxEvaluations, graceMs, timeoutMs, presentation, adaptive = true, restoreMs = 100 }) {
+  createTransport = createSyncTransport, onChange = () => {}, previewMs = 0, draftMs = 0,
+  geometryOptions = {}, maxEvaluations, graceMs = 48, timeoutMs, presentation }) {
   const lifetime = ++lifetimes;
   const scheduler = createScheduler({ createTransport, graceMs, timeoutMs });
   let sessionNumber = 1, requestId = 0, transactionId = 0, inputSequence = 0, draftRevision = 0;
@@ -24,22 +24,52 @@ export function createEditHost({ design, document, lockedWorkingMl = null, requi
   const settings = immutableGeometrySnapshot(geometryOptions);
   let disposed = false, timer = null, pending = null, following = null;
   let gesture = null, draft = null, preview = null, measurements = null, error = null;
+  let queued = false, rangeFeedback = null;
   let openReader = null, importReader = null;
   const confirmed = () => pending?.phase === 'final';
   const getSnapshot = () => Object.freeze(disposed ? { disposed: true, pending: false } : {
     ...session.snapshot(), ...view.state(), measurements, confirming: confirmed(), error, preview: draft ? draft.preview() : preview,
-    draft: draft?.model() ?? null, pending: !!(pending || following || timer !== null || gesture?.changed),
+    draft: draft?.model() ?? null, rangeFeedback, pending: !!(pending || following || queued || gesture?.changed),
     disposed
   });
-  const publish = () => { if (!disposed) onChange(getSnapshot()); };
+  // Complete a physical sample AND its display before starting the newest
+  // input. Cancelling either on every pointer move can starve drawing forever.
+  // A superseded sample can illustrate motion only within this same gesture.
+  // It never supplies a current overlay, Apply proposal or committed design.
+  function publish() {
+    if (disposed) return;
+    if (queued) {
+      view.markPending();
+      if (timer === null && !pending && !view.state().displayPending) {
+        queued = false;
+        if (draft) dispatch('draft', draft.model(), null, 'preview', 'draft');
+        else dispatch('edit', gesture.start, { type: 'set-parameter', designId: gesture.start.id,
+          parameter: gesture.parameter, value: gesture.value }, 'preview');
+        return;
+      }
+    }
+    onChange(getSnapshot());
+  }
 
-  const view = createPresentation({ scheduler, presentation, adaptive, restoreMs, publish, nextId: () => ++requestId });
+  const view = createPresentation({ scheduler, presentation, publish, nextId: () => ++requestId,
+    rememberDraft: (design, ticket) => draft.remember(design, ticket) });
+
+  function schedulePreview(delay) {
+    if (queued) return;
+    queued = true;
+    // Batch same-turn inputs. When busy, the completion callback drains the
+    // single latest value directly, with no additional sleep between jobs.
+    if (delay || (!pending && !view.state().displayPending)) {
+      timer = setTimeout(() => { timer = null; publish(); }, delay);
+    }
+  }
 
   function invalidate(all = false) {
     view.invalidate();
     clearTimeout(timer);
     timer = null;
-    preview = null;
+    queued = false;
+    rangeFeedback = preview = null;
     if (all) {
       pending = following = null;
       scheduler.invalidate();
@@ -55,7 +85,7 @@ export function createEditHost({ design, document, lockedWorkingMl = null, requi
     if (next) return next();
     if (gesture && !gesture.start) {
       gesture.start = session.current();
-      if (gesture.changed) { error = null; scheduleGesture(); }
+      if (gesture.changed) { error = null; schedulePreview(previewMs); }
     }
     publish();
   }
@@ -78,6 +108,7 @@ export function createEditHost({ design, document, lockedWorkingMl = null, requi
     const base = session.current();
     const version = session.identity();
     const editing = context === 'draft';
+    const draftOwner = draft;
     const modelSequence = editing ? draft.sequence() : 0;
     const ticket = {
       ...version, lifetime, context, modelSequence, phase, intent, operation,
@@ -93,13 +124,26 @@ export function createEditHost({ design, document, lockedWorkingMl = null, requi
     pending = job.ticket;
     const current = () => !disposed && pending === job.ticket && session.current() === base &&
       session.identity().publicationRevision === version.publicationRevision &&
-      (!editing || (draft?.model() === subject && draft.sequence() === modelSequence));
+      (!editing || (draft === draftOwner && (queued ||
+        (draft.model() === subject && draft.sequence() === modelSequence))));
     const delivered = (result, authority) => {
       if (!current()) return;
       pending = null;
+      const provisional = operation === 'draft' || (phase === 'preview' && operation !== 'measure');
+      if (phase === 'final') rangeFeedback = null;
+      if (gesture && provisional && result.ok) {
+        // Display-only inspector feedback. The next solve still uses the
+        // immutable gesture start, accepted measurements and original lock.
+        rangeFeedback = Object.freeze({ measurements: result.measurements, patch: result.patch });
+      }
+      if (queued && provisional) {
+        if (result.ok) view.show(patchedDesign(subject, result.patch), result.measurements, authority, null, true);
+        publish();
+        return;
+      }
       error = result.ok ? (operation === 'measure' ? priorError : null) : result.reason;
       if (operation === 'draft' || (editing && !result.ok)) {
-        draft.present(result, authority);
+        draft.present(result, authority, !!presentation);
       } else if (operation === 'measure') {
         measurements = result.measurements;
       } else if (phase === 'preview') {
@@ -114,13 +158,12 @@ export function createEditHost({ design, document, lockedWorkingMl = null, requi
       }
       if (!result.ok && context === 'candidate') scheduler.release('candidate');
       if (result.ok) {
-        const provisional = operation === 'draft' || (phase === 'preview' && operation !== 'measure');
         view.show(provisional ? patchedDesign(subject, result.patch) : session.current(),
           result.measurements, authority, provisional ? null : session.identity(), provisional);
       } else if (editing) view.rejectDraft(draft.preview()?.retained);
       else if (operation === 'measure') view.reset();
       else if (!measurements && presentation && !following && !gesture) return restoreCurrent();
-      else view.restore();
+      else if (!gesture || !rangeFeedback) view.restore();
       settle();
     };
     if (!validateJob(job)) {
@@ -142,9 +185,11 @@ export function createEditHost({ design, document, lockedWorkingMl = null, requi
     }
     return action();
   }
-  function executeEdit(parameter, value, start) {
+  function executeEdit(parameter, value, start, feedback = null) {
     invalidate();
-    error = importReader = null;
+    rangeFeedback = feedback;
+    if (!start) error = null;
+    importReader = null;
     const source = start ?? session.current();
     return dispatch('edit', source, { type: 'set-parameter', designId: source.id, parameter, value }, 'final');
   }
@@ -154,17 +199,6 @@ export function createEditHost({ design, document, lockedWorkingMl = null, requi
       inputSequence++;
       return executeEdit(parameter, value);
     });
-  }
-
-  function scheduleGesture() {
-    const g = gesture;
-    if (timer !== null || !g.start) return;
-    timer = setTimeout(() => {
-      if (gesture !== g) return;
-      timer = null;
-      dispatch('edit', g.start, { type: 'set-parameter', designId: g.start.id,
-        parameter: g.parameter, value: g.value }, 'preview');
-    }, previewMs);
   }
 
   function beginGesture(parameter) {
@@ -179,13 +213,9 @@ export function createEditHost({ design, document, lockedWorkingMl = null, requi
       inputSequence++;
       g.changed = true;
       g.value = value;
-      // Keep the original cadence deadline and revoke the previous answer now.
       if (!confirmed()) {
-        view.invalidate();
-        pending = null;
-        scheduler.invalidatePreview();
-        preview = error = null;
-        scheduleGesture();
+        preview = null;
+        schedulePreview(previewMs);
       }
       publish();
       return true;
@@ -193,10 +223,11 @@ export function createEditHost({ design, document, lockedWorkingMl = null, requi
     function end(value) {
       if (g !== gesture) return false;
       if (value !== undefined) { g.value = value; g.changed = true; inputSequence++; }
+      const feedback = rangeFeedback;
       gesture = null;
       invalidate();
       if (!g.changed) return restoreCurrent();
-      return confirm(() => executeEdit(parameter, g.value, g.start));
+      return confirm(() => executeEdit(parameter, g.value, g.start, feedback));
     }
     g.controls = Object.freeze({ input, end,
       keyDown(key) {
@@ -239,22 +270,16 @@ export function createEditHost({ design, document, lockedWorkingMl = null, requi
       active: () => draft === controller,
       changed() {
         if (confirmed()) invalidate(true);
-        else { view.invalidate(); scheduler.invalidatePreview(); pending = null; }
         error = null;
         inputSequence++;
         draftRevision++;
-        if (timer === null) timer = setTimeout(() => {
-          if (draft !== controller) return;
-          timer = null;
-          dispatch('draft', draft.model(), null, 'preview', 'draft');
-        }, draftMs);
+        schedulePreview(draftMs);
         publish();
       },
       flush() {
         if (draft !== controller || confirmed()) return false;
-        if (timer === null && (pending || draft.preview())) return true;
-        clearTimeout(timer);
-        timer = null;
+        if (!queued && (pending || draft.preview())) return true;
+        invalidate();
         return dispatch('draft', draft.model(), null, 'preview', 'draft');
       },
       requestApply(accepted) {

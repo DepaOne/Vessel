@@ -10,7 +10,8 @@ import { getDimensionLayout } from '../utils/dimensionLayout';
 
 export default function Cylinder({
   display, derivedGeometry, diameter, height, thickness, rimRadius = 0,
-  strokeColor, renderMode = 'wireframe', technicalGrainIntensity = 1,
+  strokeColor, technicalFillColor = '#ffffff', technicalStippleColor = '#000000',
+  renderMode = 'wireframe', technicalGrainIntensity = 1,
   technicalGrainScale = 0.8, technicalStippleDensity = 4, technicalShadingStrength = 1,
   showFillLine = false, showDimensions = false, onDimensionsChange, fillLine = null,
   roughness, zoom = 1, customProfile = null, sectionKind, preserveDraftView = false,
@@ -32,9 +33,11 @@ export default function Cylinder({
   const labels = prepared ? payload?.measurements : adapted ? adapted.measurements : { height, diameter };
   const guides = !!(current && labels && !failure && showDimensions);
   const mode = payload?.mode ?? renderMode;
-  const style = useMemo(() => ({ renderMode: mode, strokeColor, technicalGrainIntensity, technicalGrainScale,
+  // Live Technical colour changes update the existing ink and outline in place.
+  const materialColor = mode === 'technical' ? undefined : strokeColor;
+  const style = useMemo(() => ({ renderMode: mode, strokeColor: materialColor, technicalGrainIntensity, technicalGrainScale,
     technicalStippleDensity, technicalShadingStrength, opacity, metalness, materialRoughness, flatShading }),
-  [mode, strokeColor, technicalGrainIntensity, technicalGrainScale, technicalStippleDensity,
+  [mode, materialColor, technicalGrainIntensity, technicalGrainScale, technicalStippleDensity,
     technicalShadingStrength, opacity, metalness, materialRoughness, flatShading]);
 
   useLayoutEffect(() => {
@@ -98,6 +101,7 @@ export default function Cylinder({
     const presentation = installed.current?.presentation;
     if (!presentation) return;
     presentation.guides = guides;
+    presentation.setTechnicalColors(strokeColor || '#363636', technicalFillColor, technicalStippleColor);
     presentation.setFillVisible(!!current && showFillLine);
     runtimeRef.current.setFraming({ ...presentation.frame, ordered: presentation.ordered, zoom, preserveDraftView });
   });

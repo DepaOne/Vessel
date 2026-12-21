@@ -102,6 +102,31 @@ test('prepared display binds transferred arrays, preserves technical passes, and
   view.unmount();
 });
 
+test('Technical stroke, fill and dots update independently in place across mesh replacements', () => {
+  const initial = packet(measurementDesign('lowerReturn'), 'technical');
+  const view = render(<Cylinder display={initial} strokeColor="#336699" />);
+  const scene = RenderPass.mock.calls[0][0];
+  const [mesh, lines] = scene.children.find(object => object.isGroup).children;
+  const original = mesh.geometry;
+  const fill = mesh.material.uniforms.uFillColor.value;
+  const ink = mesh.material.uniforms.uStippleColor.value;
+  expect(fill.getHexString()).toBe('ffffff');
+  expect(ink.getHexString()).toBe('000000');
+  const colors = { strokeColor: '#c05432', technicalFillColor: '#118822', technicalStippleColor: '#3b4fa6' };
+  view.rerender(<Cylinder display={initial} {...colors} />);
+  expect(mesh.geometry).toBe(original);
+  expect(fill.getHexString()).toBe('118822');
+  expect(ink.getHexString()).toBe('3b4fa6');
+  expect(lines.material.color.getHexString()).toBe('c05432');
+  expect(latest(OutlinePass).visibleEdgeColor.getHexString()).toBe('c05432');
+  const resized = packet(measurementDesign('flare'), 'technical');
+  view.rerender(<Cylinder display={resized} {...colors} />);
+  expect(mesh.geometry).not.toBe(original);
+  expect(fill.getHexString()).toBe('118822');
+  expect(ink.getHexString()).toBe('3b4fa6');
+  expect(EffectComposer).toHaveBeenCalledTimes(1);
+});
+
 test('a failed draw clears the presentation and leaves the same scene available for recovery', () => {
   const initial = packet(measurementDesign('flare'), 'surface');
   const view = render(<StrictMode><Cylinder display={initial} showDimensions /></StrictMode>);
