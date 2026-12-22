@@ -2,6 +2,7 @@
 // segment can supply either a contact or a clearance witness.
 import { add, sub, mul, cross, dot, length, unit, left } from './growthPlane';
 import { signedArea, boundaryError } from './growthContract';
+import { OFFSET_SEGMENT_EPSILON } from '../../utils/orderedContourOffset';
 
 const EPS = 1e-9;
 const SAGITTA = 0.00005;
@@ -83,22 +84,38 @@ function appendArc(points, center, r, from, to) {
   }
   for (let i = Math.floor(angle / quadrant) + 1; i * quadrant < end; i++) {
     const p = at(center, axes[(i + 4) % 4], r);
-    if (length(sub(p, from)) > EPS && length(sub(p, to)) > EPS) append(i * quadrant, p);
+    // A nearly level Custom face can put a tangent at the same extremal
+    // coordinate as the quadrant. Do not emit a degenerate extra edge.
+    if (length(sub(p, from)) > OFFSET_SEGMENT_EPSILON &&
+        length(sub(p, to)) > OFFSET_SEGMENT_EPSILON) append(i * quadrant, p);
   }
   append(end, to);
   return true;
 }
 
-export function roundRim(sharp, terminalStart, radius, options) {
+function rimFace(sharp) {
   const index = sharp.edges.findIndex(e => e.role === 'rim-closure');
   const a = xy(sharp.vertices[index]), delta = sub(xy(sharp.vertices[index + 1]), a);
-  const cap = { index, a, v: unit(delta), length: length(delta) };
+  return { index, a, v: unit(delta), length: length(delta) };
+}
+
+function contacts(sharp, terminalStart, cap, radius) {
   const outer = contact(sharp, cap, terminalStart, radius, -1);
   const inner = contact(sharp, cap, terminalStart, radius, 1);
   if (!outer || !inner) return reject('wall-limit');
   const flat = inner.along - outer.along;
   if (outer.along < 0 || inner.along > cap.length || flat < -EPS) return reject('cap-limit');
   if (flat <= EPS) inner.q = outer.q;
+  return { outer, inner, flat };
+}
+
+export function roundRim(sharp, terminalStart, radius, options) {
+  const cap = rimFace(sharp);
+  return finishRim(sharp, cap.index, radius, contacts(sharp, terminalStart, cap, radius), options);
+}
+
+function finishRim(sharp, index, radius, { outer, inner, flat, reason }, options) {
+  if (reason) return { reason };
   if (!fits(sharp.vertices, outer.center, radius) || !fits(sharp.vertices, inner.center, radius)) {
     return reject('collision');
   }
@@ -125,4 +142,102 @@ export function roundRim(sharp, terminalStart, radius, options) {
     outerTangent: first + Number(!!outer.lead), innerTangent: last - Number(!!inner.lead),
     outerCenter: point(outer.center), innerCenter: point(inner.center), maxSagittaMm: SAGITTA };
   return { boundary: { ...sharp, vertices, edges, signedArea: area, rounding } };
+}
+
+// The selected face passes through the outward tangent of the outer
+// circle. Seat that circle against the terminal normal first. Tilting the
+// remaining flat then changes only the run to the inner contact. In
+// particular a vanished flat has no orientation and cannot lower the lip.
+function seat(sharp, start, normal, slope, r) {
+  const outer = contact(sharp, normal, start, r, -1);
+  if (!outer) return reject('wall-limit');
+  const v = unit(add(normal.v, mul(left(normal.v), slope)));
+  const a = at(outer.center, left(v), -r);
+  const inner = contact(sharp, { index: normal.index, v, a }, start, r, 1);
+  if (!inner) return reject('wall-limit');
+  return { outer: { ...outer, q: a }, inner, flat: inner.along };
+}
+
+// On a curved terminal span both offsets can move across sampled facets.
+// Locate their meeting point, independently of floor clearance and remote
+// collisions. A finite wall ending early does not define a new 100%.
+export function fullRimRadius(sharp, start, tangent, thickness) {
+  const normal = { ...rimFace(sharp), v: left(tangent) };
+  let r = thickness / 2;
+  for (let i = 0; i < 12; i++) {
+    const { flat } = seat(sharp, start, normal, 0, r);
+    if (!Number.isFinite(flat)) break;
+    if (Math.abs(flat) < EPS / 10) return r;
+    r += flat / 2;
+    if (!(r > 0 && r <= thickness)) break;
+  }
+  // The ideal parallel-wall value remains the reference for a truncated
+  // run. The final contact test below must still prove a common centre.
+  return thickness / 2;
+}
+
+function percentageContacts(sharp, start, normal, slope, radius, full) {
+  const result = seat(sharp, start, normal, full ? 0 : slope, radius);
+  const { outer, inner, flat, reason } = result;
+  if (reason) return result;
+  if (full) {
+    if (length(sub(outer.center, inner.center)) > EPS) return reject('cap-limit');
+    inner.center = outer.center;
+    inner.q = outer.q;
+    result.flat = 0;
+  } else if (flat <= EPS) return reject('cap-limit');
+  return result;
+}
+
+export function roundByPercentage(support, percentage, options) {
+  const { sharpBoundary: sharp, terminalStart, tangent, slope, fullRimRadius: full } = support;
+  const radius = full * (percentage / 100);
+  const cap = rimFace(sharp);
+  const normal = { ...cap, v: left(tangent) };
+  const result = percentageContacts(sharp, terminalStart, normal, slope, radius, percentage === 100);
+  return finishRim(sharp, cap.index, radius, result, options);
+}
+
+export function percentageLimit(support, options, accepted = 0) {
+  const valid = p => !!roundByPercentage(support, p, options).boundary;
+  if (accepted === 100 || valid(100)) return 100;
+  const { sharpBoundary: sharp, terminalStart, tangent, slope, fullRimRadius: full } = support;
+  const normal = { ...rimFace(sharp), v: left(tangent) };
+  const fit = p => !percentageContacts(sharp, terminalStart, normal, slope, full * (p / 100), false).reason;
+  return pointerLimit(100 * ticks - 1, accepted, fit, valid);
+}
+
+// Search the same five-decimal grid used by pointer input. Keep a more
+// precise accepted value intact even if it falls between the last two ticks.
+const ticks = 100000;
+function pointerLimit(maximumTick, accepted, fit, valid) {
+  function lastTick(hi, feasible) {
+    let lo = Math.floor(accepted * ticks);
+    while (lo < hi) {
+      const mid = Math.ceil((lo + hi) / 2);
+      if (feasible(mid / ticks)) lo = mid;
+      else hi = mid - 1;
+    }
+    return lo;
+  }
+  // Probe the actual face and adjacent runs before tessellating a ring.
+  // Typically the two contacts meet and only one full check is needed.
+  // A more restrictive collision or topology limit needs a verified search.
+  const top = lastTick(maximumTick, fit);
+  if (top / ticks <= accepted) return accepted;
+  if (valid(top / ticks)) return top / ticks;
+  return Math.max(accepted, lastTick(top - 1, valid) / ticks);
+}
+
+export function rimLimit(sharp, terminalStart, options, acceptedRadius = 0) {
+  const cap = rimFace(sharp);
+  const fit = r => !contacts(sharp, terminalStart, cap, r).reason;
+  const valid = r => !!roundRim(sharp, terminalStart, r, options).boundary;
+  return pointerLimit(10 * ticks, acceptedRadius, fit, valid);
+}
+
+export function orderedRimLimit(geometry, options) {
+  const { sharpBoundary, terminalStart } = geometry.growth ?? {};
+  if (!sharpBoundary) return null;
+  return rimLimit(sharpBoundary, terminalStart, options?.material, geometry.material.boundary?.rounding?.radius);
 }

@@ -9,7 +9,7 @@ import {
 
 const axes = ['height', 'diameter'];
 const goals = [...axes, 'workingMl', 'brimMl'];
-const edits = ['thickness', 'rimRadius', 'fillLevel', 'rimMode', 'rimAngle'];
+const edits = ['thickness', 'rimRadius', 'rimRoundness', 'fillLevel', 'rimMode', 'rimAngle'];
 const proportion = 'preserveProfileProportions';
 
 export function constraintsFor(request, fixed, m) {
@@ -87,7 +87,9 @@ function runSizing(design, request, options, verifyOnly, execution) {
   const directEdit = verifyOnly || (editing && !goals.some(key => key in intent));
   if ((!directEdit && !goals.some(key => key in intent) && !(intent[proportion] && base.profile.kind !== 'default')) ||
       (editing && (axes.some(key => key in intent) || proportion in intent))) return finish('invalid-request', 'input');
-  const dimensions = Object.freeze({ ...base.dimensions, ...patch });
+  const dimensions = { ...base.dimensions, ...patch };
+  if ('rimRoundness' in patch && !('rimRadius' in patch)) delete dimensions.rimRadius;
+  Object.freeze(dimensions);
   const rimEdit = 'rimMode' in patch || 'rimAngle' in patch;
   if (!validDimensions(dimensions) || (rimEdit && base.profile.sectionKind !== 'complete-exterior')) {
     return finish('invalid-request', 'input');

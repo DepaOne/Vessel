@@ -32,7 +32,7 @@ export default function ProjectFiles({ getProject, onLoad, sessionId }) {
     // Capture the vessel at the time Save was clicked.
     try {
       const project = getProject();
-      if (opened.current?.version === 1 && project.version > 1) {
+      if (opened.current && project.version > opened.current.version) {
         migratedRef.current = true;
         if (!protectedSources.current.includes(opened.current)) protectedSources.current.push(opened.current);
       }

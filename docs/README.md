@@ -10,8 +10,9 @@ Read only documents relevant to the active task.
 | Document | Purpose and status |
 |---|---|
 | [Stage 2 roadmap](../WARE_STAGE_2.md) | Shared product/engineering direction, technical ownership decisions, build order and accumulated milestone notes. Future scope is not blanket authorization. |
+| [3b.2.1 percentage rim roundness](STAGE_2C2B3B21_RIM_INTERACTION.md) | Accepted checkpoint. Startup controls, Custom angle and rim position, verified scrub limits, Volume compensation and Ware v3 compatibility. |
 | [2C.2b.3b.2 numerical controls and current proportions](STAGE_2C2B3B2_NUMERICAL_CONTROLS.md) | Accepted checkpoint. Inspector scrubbing, precise entry, cancellation, #005 adjusted proportions, browser checks and timing comparison. |
-| [3b.2 interactive corrections and rim roundness](STAGE_2C2B3B2_RIM_ROUNDNESS.md) | Accepted with 3b.2. Current scrub rates, physical tangent fillets, geometry limits, sizing and Chrome verification. |
+| [3b.2 interactive corrections and rim roundness](STAGE_2C2B3B2_RIM_ROUNDNESS.md) | Accepted with 3b.2. Original scrub rates, physical tangent fillets, geometry limits, sizing and Chrome verification. |
 | [2C.2b.3b.1 interactive corrections](STAGE_2C2B3B1_INTERACTIVE_CORRECTIONS.md) | First owner review, centre visibility, full-quality live motion, appearance on Apply, locked slider feedback and browser measurements. Supersedes the 3b preview cadence and quality policy. |
 | [2C.2b.3b production integration](STAGE_2C2B3B_PRODUCTION_INTEGRATION.md) | Local integrated application, Manifold growth, physical sizing, rim settings, worker display preparation, compatibility, browser evidence and acceptance steps. |
 | [2C.2b.3a.8a isolated worker execution](STAGE_2C2B3A8A_WORKER_EXECUTION.md) | Checkpointed transaction host, replaceable worker, verification, failure handling and isolated browser results. |

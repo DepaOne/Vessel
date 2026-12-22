@@ -148,7 +148,7 @@ test('sizes custom profiles for usable volume and preserves it when thickness ch
   expect(getNumberInput('Volume (mL)')).toHaveValue('400');
   expect(screen.getByText(/At 90% fill:/).textContent).toMatch(/400\./);
 
-  enterNumber(getNumberInput('Rim roundness (mm)'), 4);
+  enterNumber(getNumberInput('Rim roundness (%)'), 4);
   expect(getNumberInput('Volume (mL)')).toHaveValue('400');
   expect(screen.getByText(/At 90% fill:/).textContent).toMatch(/400\./);
 
@@ -163,13 +163,11 @@ test.each([
   ['Thickness (mm)', 0.1, 10, 0.1, 0.1],
   ['Volume (mL)', 1, 10000, 1, 10],
   ['Fill level (%)', 1, 100, 1, 2],
-  ['Rim roundness (mm)', 0, 10, 0.1, 0.1],
+  ['Rim roundness (%)', 0, 100, 1, 0.5],
   ['Termination angle (°)', -70, 70, 1, 1]
 ])('%s uses independent scrub and keyboard rates, clamps and cancels', (name, min, max, step, rate) => {
   render(<App />);
   if (min < 0) {
-    fireEvent.click(screen.getByRole('button', { name: 'Edit profile' }));
-    fireEvent.click(screen.getByText('Apply test profile'));
     fireEvent.change(screen.getByLabelText('Rim termination'), { target: { value: 'custom' } });
   }
   const input = getNumberInput(name);

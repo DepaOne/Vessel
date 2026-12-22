@@ -3,7 +3,7 @@ import { normalizeExterior, sampleOrderedEditorGeometry, scaleExterior, validate
 import { constructOrderedMaterialSection, MAX_MATERIAL_SECTION_POINTS } from '../utils/orderedMaterialSection';
 import { classifyOrderedCavity } from '../utils/orderedCavityClassification';
 import { calculateOrderedCavityCapacity } from '../utils/orderedCavityCapacity';
-import { createDefaultCupProfile } from '../utils/defaultCupProfile';
+import { defaultSection } from './defaultRim';
 import { getCustomProfileInterior } from '../utils/customProfileCapacity';
 import { getRevolvedProfileVolumeMl } from '../utils/revolvedProfileVolume';
 import { validateEditorModel } from '../utils/editableProfile';
@@ -123,11 +123,15 @@ function construct(design, options, source) {
     if (!profile || !dimensions || !['default', 'sampled', 'bezier'].includes(profile.kind) ||
         (profile.sectionKind !== undefined && profile.sectionKind !== 'complete-exterior') ||
         ![dimensions.height, dimensions.diameter, dimensions.thickness].every(value => Number.isFinite(value) && value > 0) ||
-        !Number.isFinite(dimensions.rimRadius) || dimensions.rimRadius < 0 || !options || typeof options !== 'object' || Array.isArray(options)) {
+        ('rimRoundness' in dimensions ?
+            'rimRadius' in dimensions || !Number.isFinite(dimensions.rimRoundness) ||
+            dimensions.rimRoundness < 0 || dimensions.rimRoundness > 100 :
+            !Number.isFinite(dimensions.rimRadius) || dimensions.rimRadius < 0) ||
+        !options || typeof options !== 'object' || Array.isArray(options)) {
         result.exterior = { status: 'invalid-input', reason: 'invalid-design-or-options' };
         return result;
     }
-    const { height, diameter, thickness, rimRadius } = dimensions;
+    const { height, diameter, thickness } = dimensions;
     const complete = profile.sectionKind === 'complete-exterior';
     if (complete && profile.kind === 'default') {
         result.exterior = { status: 'invalid-input', reason: 'invalid-source-interpretation' };
@@ -147,9 +151,16 @@ function construct(design, options, source) {
         }
         if (points && !source.points) source.bounds = profileBounds(points);
         source.points = points;
+        // Only the historical wall generator uses its nominal horizontal width.
+        const rimRadius = dimensions.rimRadius ?? thickness / 2 * (dimensions.rimRoundness / 100);
         const legacy = profile.kind === 'default'
-            ? createDefaultCupProfile(height, diameter, thickness, rimRadius)
+            ? defaultSection(dimensions)
             : getCustomProfileInterior(points, height, diameter, thickness, rimRadius);
+        if (profile.kind === 'default' && legacy.reason) {
+            result.exterior = { status: 'unsupported', reason: legacy.reason };
+            result.material = { status: 'unsupported', reason: legacy.reason };
+            return result;
+        }
         const outline = profile.kind === 'default' ? legacy.points : legacy.outerProfile;
         const inner = profile.kind === 'default' ? legacy.innerPoints : legacy.innerProfile;
         if (!validPoints(outline, 2) || !validPoints(inner, 2)) {
@@ -193,7 +204,7 @@ function construct(design, options, source) {
     };
     // Only the historical offset comparison in tests lacks rim treatment.
     const growth = process.env.NODE_ENV !== 'test' || isGrowthInstalled();
-    if (rimRadius > 0 && !growth) {
+    if ((dimensions.rimRoundness ?? dimensions.rimRadius) > 0 && !growth) {
         const validation = validateExterior(exterior);
         setExteriorFromValidation(validation);
         if (!validation.valid) {

@@ -25,7 +25,14 @@ export function checkGrowthSize(geometry, design, constraints) {
   const { material, cavity, physicalMeasurements: m } = geometry;
   if (!m.material.available) return 'material-unavailable';
   // Never certify a sharp or clamped result for a nonzero radius.
-  if ((material.boundary?.rounding?.radius ?? 0) !== design.dimensions.rimRadius) return 'rim-radius-unsupported';
+  const { rimRoundness, rimRadius } = design.dimensions;
+  const requested = rimRoundness == null ? rimRadius :
+    rimRoundness === 0 ? 0 : geometry.growth.fullRimRadius * (rimRoundness / 100);
+  const rounded = material.boundary?.rounding;
+  if ((rounded?.radius ?? 0) !== requested ||
+      (rimRoundness === 100 && (!rounded || rounded.innerCap !== rounded.outerCap))) {
+    return 'rim-radius-unsupported';
+  }
   // Use the finished contours (including rim extrema), independent of
   // canonical indexing and the extent witnesses used by the controls.
   const rings = material.contours;

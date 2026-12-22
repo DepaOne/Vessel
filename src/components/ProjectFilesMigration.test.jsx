@@ -7,6 +7,28 @@ const handle = (name, data=legacy) => ({name,
   getFile:jest.fn(async()=>({name,text:async()=>JSON.stringify(data)})),
   createWritable:jest.fn(async()=>({write:jest.fn(async()=>{}),close:jest.fn(async()=>{}),abort:jest.fn(async()=>{})}))});
 const click = name => fireEvent.click(screen.getByRole('button',{name,exact:true}));
+
+test('saving a percentage copy protects an opened v2 radius file', async () => {
+  const doc = readProject(legacy).document;
+  doc.version = 2;
+  const original = handle('Absolute.json', doc);
+  const copy = handle('Percentage.json');
+  window.showOpenFilePicker = jest.fn(async () => [original]);
+  window.showSaveFilePicker = jest.fn().mockResolvedValueOnce(original).mockResolvedValueOnce(copy);
+  render(<ProjectFiles getProject={() => doc} onLoad={jest.fn()} />);
+  click('Open…');
+  await screen.findByText('Opened Absolute.json');
+  const d = doc.designs[doc.placements[0].designId].dimensions;
+  delete d.rimRadius;
+  d.rimRoundness = 50;
+  doc.version = 3;
+  click('Save');
+  expect(await screen.findByRole('alert')).toHaveTextContent('different destination');
+  expect(original.createWritable).not.toHaveBeenCalled();
+  click('Save');
+  await screen.findByText('Saved Percentage.json');
+  expect(copy.createWritable).toHaveBeenCalledTimes(1);
+});
 const setup = async () => {
   const original=handle('Original.json'), onLoad=jest.fn();
   window.showOpenFilePicker=jest.fn(async()=>[original]);

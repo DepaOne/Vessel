@@ -2,27 +2,45 @@ import { editUnifiedDesign } from '../domain/unifiedParameterEditing';
 import { searchScalar, RELATIVE_PRECISION } from '../domain/capacitySearch';
 import { equalSnapshot } from '../domain/geometryOwnership';
 import { positive, validDimensions } from '../domain/sizingVerification';
+import { defaultRimLayout } from '../domain/defaultRim';
 
 // Generated vessels have no classified spill. Use the verified default size
 // and the historical integral explicitly, never a substitute ordered result.
 const fields = { height: 'height', diameter: 'diameter', wallThickness: 'thickness',
-  rimRadius: 'rimRadius', fillPercentage: 'fillLevel', targetUsableVolume: 'volume' };
+  rimRadius: 'rimRadius', rimRoundness: 'rimRoundness', fillPercentage: 'fillLevel', targetUsableVolume: 'volume' };
 const axis = p => p === 'height' || p === 'diameter';
 const matches = (actual, target) => positive(actual) && Math.abs(actual - target) <= target * RELATIVE_PRECISION;
 
 function defaultPlan(design, ticket) {
-  const { parameter, value } = ticket.intent;
+  const { parameter, value, rimRoundness } = ticket.intent;
   const lock = ticket.lockedWorkingMl;
-  const key = fields[parameter];
+  const termination = parameter === 'rimMode' || parameter === 'rimAngle';
+  const key = termination ? parameter : fields[parameter];
   const toggle = parameter === 'lockVolume';
-  if (toggle ? typeof value !== 'boolean' : !key || !Number.isFinite(value)) return null;
+  if (toggle ? typeof value !== 'boolean' : !key || (key !== 'rimMode' && !Number.isFinite(value))) return null;
+  if (key === 'rimAngle' && design.dimensions.rimMode !== 'custom') return null;
   const dimensions = { ...design.dimensions, ...(!toggle && { [key]: value }) };
+  // A legacy angled cut keeps its original position through Open. An
+  // explicit rim or wall edit can adopt its equivalent percentage.
+  if (rimRoundness !== undefined) {
+    const { rimRadius, thickness } = design.dimensions;
+    if (!(rimRadius > 0) || !(termination || key === 'thickness') ||
+        !matches(rimRoundness, 200 * rimRadius / thickness)) return null;
+    dimensions.rimRoundness = rimRoundness;
+  }
+  if (key === 'rimRoundness' || rimRoundness !== undefined) delete dimensions.rimRadius;
+  const layout = defaultRimLayout(dimensions);
+  if (key === 'height') dimensions.height -= layout.rise;
   if (!validDimensions(dimensions)) return null;
+  // New edits on the parallel generator require circular fillets, even
+  // though old default files can still carry a taller elliptical cap.
+  if ((termination || key === 'rimRadius' || key === 'thickness') &&
+      dimensions.rimRadius > dimensions.thickness / 2) return { reason: 'rim-radius-cap-limit' };
   const target = toggle ? null : key === 'volume' ? value : lock;
   const scale = x => ({ ...dimensions,
     height: dimensions.height * (key === 'height' ? 1 : x),
     diameter: dimensions.diameter * (key === 'diameter' ? 1 : x) });
-  return { target, dimensions, scale, key, toggle };
+  return { target, dimensions, scale, key, toggle, layout };
 }
 
 export function editGenerated(ticket, design, execution) {
@@ -45,10 +63,14 @@ export function editGenerated(ticket, design, execution) {
   } else {
     const plan = defaultPlan(design, ticket);
     if (!plan) return fail('invalid-parameter-value');
+    if (plan.reason) return fail(plan.reason);
     next = { ...design, dimensions: plan.dimensions };
     if (plan.target != null) {
-      const { thickness, rimRadius, height, diameter } = plan.dimensions;
-      const minimum = Math.max(plan.key === 'height' ? 0 : (thickness + rimRadius + 0.1) / height,
+      const { thickness, height, diameter, rimRoundness } = plan.dimensions;
+      const { slope, inner, outer, radius } = plan.layout;
+      const clearance = !slope || rimRoundness > 0 ? 0.1 : 1e-7;
+      const minHeight = Math.max(thickness + 1e-7, thickness + inner + clearance, outer + radius + 1e-7);
+      const minimum = Math.max(plan.key === 'height' ? 0 : minHeight / height,
         plan.key === 'diameter' ? 0 : (2 * thickness + 0.2) / diameter);
       const solution = searchScalar({
         target: plan.target, minimum, start: Math.max(1, minimum),
@@ -69,6 +91,7 @@ export function editGenerated(ticket, design, execution) {
   const measurements = read(next);
   const working = measurements.generated?.historicalWorkingMl;
   if (!Number.isFinite(working) || (design.profile.kind === 'default' && !measurements.material.available)) {
+    if (measurements.material.reason === 'clamped-default-rim') return fail('rim-radius-wall-limit');
     return fail(measurements.material.reason || 'capacity-unavailable');
   }
   if (intent.parameter === 'lockVolume') anchor = intent.value ? lock ?? working : null;
@@ -83,14 +106,16 @@ export function checkGenerated(job, result) {
   const { dimensions: d, preferences } = result.patch;
   const { generated, material } = result.measurements;
   const working = generated?.historicalWorkingMl;
-  if (design.profile.sectionKind || d.rimMode !== design.dimensions.rimMode ||
-      d.rimAngle !== design.dimensions.rimAngle || !Number.isFinite(working) || working < 0 ||
+  if (design.profile.sectionKind || !Number.isFinite(working) || working < 0 ||
       working !== generated.historicalBrimMl * (d.fillLevel / 100) ||
       Object.keys(result.patch).some(key => !['dimensions', 'preferences'].includes(key))) return false;
   const lock = t.lockedWorkingMl;
   if (design.profile.kind === 'default') {
     const plan = defaultPlan(design, t);
-    if (!plan || !material.available || !equalSnapshot(preferences, design.preferences)) return false;
+    if (!plan || plan.reason || !material.available || !equalSnapshot(preferences, design.preferences) ||
+        d.rimRoundness !== plan.dimensions.rimRoundness || d.rimRadius !== plan.dimensions.rimRadius ||
+        d.rimMode !== plan.dimensions.rimMode || d.rimAngle !== plan.dimensions.rimAngle ||
+        !matches(material.height, d.height + plan.layout.rise) || material.diameter !== d.diameter) return false;
     const expectedLock = plan.toggle ? (value ? lock ?? working : null) : lock === null ? null : plan.target;
     if (expectedLock !== result.lockedWorkingMl || (expectedLock !== null && !matches(working, expectedLock))) return false;
     if (plan.target === null) return equalSnapshot(d, plan.dimensions);
@@ -102,6 +127,7 @@ export function checkGenerated(job, result) {
     { ...design.preferences, preserveProfileProportions: value } : design.preferences;
   const key = fields[parameter];
   if (lock !== null || result.lockedWorkingMl !== null || !equalSnapshot(preferences, expected) ||
+      d.rimMode !== design.dimensions.rimMode || d.rimAngle !== design.dimensions.rimAngle ||
       (!key && parameter !== 'preserveProfileProportions') || (key && d[key] !== value)) return false;
   if (parameter === 'preserveProfileProportions') return equalSnapshot(d, design.dimensions);
   const { height, diameter } = design.dimensions;

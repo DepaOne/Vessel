@@ -6,7 +6,9 @@ const storable = n => Number.isFinite(n) && n >= 0.001;
 const physical = n => Number.isFinite(n) && n >= 0;
 const round = n => Number(n.toFixed(2));
 const validSize = d => [d.height, d.diameter, d.thickness].every(positive) &&
-  Number.isFinite(d.rimRadius) && d.rimRadius >= 0 && Number.isFinite(d.fillLevel) &&
+  ('rimRoundness' in d ? !('rimRadius' in d) && Number.isFinite(d.rimRoundness) &&
+    d.rimRoundness >= 0 && d.rimRoundness <= 100 : Number.isFinite(d.rimRadius) && d.rimRadius >= 0) &&
+  Number.isFinite(d.fillLevel) &&
   d.fillLevel >= 1 && d.fillLevel <= 100;
 
 // The classifier's capacityAvailable predates integration. Only the final
@@ -61,7 +63,7 @@ export function solveCapacity(design, requestedWorkingMl, options = {}, evaluato
       !patch || typeof patch !== 'object' || Array.isArray(patch) ||
       !['scale', 'height', 'diameter'].includes(mode) ||
       (!isDefault && mode !== 'scale') ||
-      Object.keys(patch).some(key => !['height', 'diameter', 'thickness', 'rimRadius', 'fillLevel'].includes(key))) {
+      Object.keys(patch).some(key => !['height', 'diameter', 'thickness', 'rimRadius', 'rimRoundness', 'fillLevel'].includes(key))) {
     return fail('invalid-request');
   }
   const base = { ...design.dimensions, ...patch, volume: requestedWorkingMl };

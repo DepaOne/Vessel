@@ -54,7 +54,8 @@ export function measureErrors(m, constraints) {
 
 export function unsupported(m, constraints) {
   if (!m.material.available) {
-    if (m.diagnostics.engine && m.construction.rimRadius > 0 && m.material.reason) return m.material.reason;
+    if (m.diagnostics.engine && (m.construction.rimRoundness ?? m.construction.rimRadius) > 0 &&
+        m.material.reason) return m.material.reason;
     return 'material-unavailable';
   }
   if (constraints.brimMl == null) return null;
@@ -75,8 +76,8 @@ export function verifySizing(fixed, proposed, m, constraints, errors, directEdit
         d[key] !== fixed.dimensions[key])) return 'protected-input-changed';
   // A rim edit must produce the selected cap and both fillets. A thinner
   // wall must not silently discard an active rounded interior either.
-  const requiresRim = request && ('rimMode' in request || 'rimAngle' in request ||
-    (m.diagnostics.engine && d.rimRadius > 0 && ('rimRadius' in request || 'thickness' in request)));
+  const requiresRim = request && ('rimMode' in request || 'rimAngle' in request || 'rimRoundness' in request ||
+    (m.diagnostics.engine && (d.rimRoundness ?? d.rimRadius) > 0 && ('rimRadius' in request || 'thickness' in request)));
   if (requiresRim && !m.material.available) return m.material.reason ?? 'material-unavailable';
   // Other direct repairs can explicitly leave only the authored exterior.
   if (directEdit && m.exterior.available && m.diagnostics.material === 'unsupported') return null;

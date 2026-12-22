@@ -7,16 +7,20 @@ import { profilesAgree, getDesignProfilePoints } from '../domain/designProfile';
 export { profilesAgree } from '../domain/designProfile';
 
 export const WARE_TYPE = 'ware-project';
-export const WARE_VERSION = 2;
+export const WARE_VERSION = 3;
 const ORIGINAL_VERSION = 1;
 const rimKeys = ['rimMode', 'rimAngle'];
 const hasTermination = dimensions => rimKeys.some(key => key in dimensions);
 
-// Keep v1 intact on ordinary edits. Promote a document only when a design
-// carries an explicit termination choice. Undo never downgrades a v2 file.
+// Preserve the original codec until a design uses a newer feature.
+// Other designs can keep their original radius and source records.
 export function versionDocument(doc) {
-  return doc.version === ORIGINAL_VERSION && Object.values(doc.designs).some(d => hasTermination(d.dimensions))
-    ? { ...doc, version: WARE_VERSION } : doc;
+  let version = doc.version;
+  for (const { dimensions } of Object.values(doc.designs)) {
+    if ('rimRoundness' in dimensions) version = WARE_VERSION;
+    else if (hasTermination(dimensions)) version = Math.max(version, 2);
+  }
+  return version === doc.version ? doc : { ...doc, version };
 }
 
 function terminationFields(values) {
@@ -36,12 +40,14 @@ const pointsValid = points => Array.isArray(points) && points.length >= 2 && poi
   Math.max(...points.map(p => p.y)) > Math.min(...points.map(p => p.y));
 
 export function validateParameters(p) {
-  keys(p, ['height','diameter','thickness','volume','fillLevel','rimRadius','volumeMode', ...rimKeys]);
+  keys(p, ['height','diameter','thickness','volume','fillLevel','rimRadius','rimRoundness','volumeMode', ...rimKeys]);
+  if ('rimRoundness' in p ? 'rimRadius' in p || !number(p.rimRoundness, 0, 100) :
+    !number(p.rimRadius, 0, 10)) fail('rim roundness');
   if (('rimMode' in p && !['normal','horizontal','custom'].includes(p.rimMode)) ||
       ('rimAngle' in p && !number(p.rimAngle, -70, 70))) fail('rim termination');
   if (!object(p) || !number(p.height, .001) || !number(p.diameter, .001) ||
       !number(p.thickness, .001) || !number(p.volume, .001) || !number(p.fillLevel, 1, 100) ||
-      !number(p.rimRadius, 0, 10) || p.volumeMode !== 'usable') fail('dimensions');
+      p.volumeMode !== 'usable') fail('dimensions');
 }
 export function identifyEditor(editor, previous = editor) {
   const anchors = editor.anchors.map(a => ({ ...clone(a), id: a.id || id() }));
@@ -91,7 +97,7 @@ export function validateSource(s) {
   }
 }
 export function validateDocument(doc) {
-  if (!object(doc) || doc.type !== WARE_TYPE || ![ORIGINAL_VERSION, WARE_VERSION].includes(doc.version)) fail('unsupported format or version');
+  if (!object(doc) || doc.type !== WARE_TYPE || ![ORIGINAL_VERSION, 2, WARE_VERSION].includes(doc.version)) fail('unsupported format or version');
   keys(doc,['type','version','id','name','units','designs','placements','workspace','migration']);
   keys(doc.units,['length','volume']);
   if (doc.migration !== undefined) { keys(doc.migration,['type','version']); if (doc.migration.type !== 'vessel-project' || !Number.isInteger(doc.migration.version) || doc.migration.version < 1 || doc.migration.version > 6) fail('migration provenance'); }
@@ -103,6 +109,7 @@ export function validateDocument(doc) {
     keys(d.preferences,['mirror','lockRight','preserveProfileProportions']);
     keys(d.material,['opacity','metalness','roughness','flatShading']);
     validateParameters(d.dimensions); validateSource(d.profile);
+    if (doc.version < 3 && 'rimRoundness' in d.dimensions) fail('rim roundness requires Ware v3');
     if (doc.version === ORIGINAL_VERSION && hasTermination(d.dimensions)) fail('rim termination requires Ware v2');
     if (d.profile.legacySamples && d.profile.conflict !== !profilesAgree(d.profile.legacySamples, d.profile.editor, d.dimensions.height, d.dimensions.diameter)) fail('inconsistent conflict diagnostic');
     if (!object(d.preferences) || ['mirror','lockRight','preserveProfileProportions'].some(k => typeof d.preferences[k] !== 'boolean')) fail('profile preferences');
@@ -138,6 +145,10 @@ function stateFromValidatedDocument(document) {
     dimensions:d.dimensions, material:d.material, ...document.workspace,
     profile:{ ...d.preferences, data:getDesignProfilePoints(s),
       editor:s.kind === 'bezier' ? s.editor : null } });
+  if ('rimRoundness' in d.dimensions) {
+    delete state.rimRadius;
+    state.rimRoundness = d.dimensions.rimRoundness;
+  }
   return { ...state, ...terminationFields(d.dimensions), sectionKind:s.sectionKind, document };
 }
 const editorCoordinates = editor => editor && ({ mirror:editor.mirror, lockRight:editor.lockRight, anchors:editor.anchors.map(({id, ...point}) => point) });
@@ -150,6 +161,10 @@ export function updateDocument(previous, state) {
   // The legacy Vessel v6 codec has no termination field. Keep this extension
   // at the Ware boundary without redefining any of the historical formats.
   Object.assign(persisted.dimensions, terminationFields(doc.designs[designId]?.dimensions), terminationFields(state));
+  if ('rimRoundness' in state) {
+    delete persisted.dimensions.rimRadius;
+    persisted.dimensions.rimRoundness = state.rimRoundness;
+  }
   let source = sourceFromState(state, false, doc.designs[designId]?.profile);
   if (previous) {
     const before = documentToState(previous);

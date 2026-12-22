@@ -6,7 +6,8 @@ const proportions = 'preserveProfileProportions';
 const fields = {
   height: 'height', diameter: 'diameter', wallThickness: 'thickness',
   rimMode: 'rimMode', rimAngle: 'rimAngle',
-  rimRadius: 'rimRadius', fillPercentage: 'fillLevel', targetUsableVolume: 'workingMl'
+  rimRadius: 'rimRadius', rimRoundness: 'rimRoundness',
+  fillPercentage: 'fillLevel', targetUsableVolume: 'workingMl'
 };
 
 function refused(reason, lockedWorkingMl, result = {}) {
@@ -44,6 +45,14 @@ export function planPhysicalEdit(design, intention, lock = null) {
   // pair already records the exact adjusted aspect, even across file reloads.
   if (toggle) return { base, request: null };
   const request = { [fields[parameter]]: value };
+  // An old inclined cap stays in its original position until its first
+  // explicit rim or wall edit. Solve the new placement from that real base.
+  if ('rimRoundness' in intention) {
+    if (!(design.dimensions.rimRadius > 0) || !['wallThickness', 'rimMode', 'rimAngle'].includes(parameter)) {
+      return { reason: 'invalid-intention' };
+    }
+    request.rimRoundness = intention.rimRoundness;
+  }
   if (lock !== null && !volumeEdit) request.workingMl = lock;
   return { base, request };
 }

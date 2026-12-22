@@ -10,7 +10,7 @@ export { editPhysicalDesign, previewProfileResize, applyProfileResize } from './
 
 const proportionLock = 'preserveProfileProportions';
 const parameters = new Set(['height', 'diameter', 'targetUsableVolume', 'wallThickness',
-  'rimRadius', 'fillPercentage', proportionLock]);
+  'rimRadius', 'rimRoundness', 'fillPercentage', proportionLock]);
 // Existing Ware dimension bounds. Solved sizes may exceed direct-input ranges.
 const storable = value => Number.isFinite(value) && value >= 0.001;
 
@@ -47,8 +47,16 @@ export function editUnifiedDesign(design, intention, options = {}) {
       (parameter === 'wallThickness' && !storable(value)) ||
       (parameter === 'targetUsableVolume' && !storable(value)) ||
       (parameter === 'rimRadius' && (value < 0 || value > 10)) ||
+      (parameter === 'rimRoundness' && (value < 0 || value > 100 || design.profile.sectionKind)) ||
       (parameter === 'fillPercentage' && value > 100)) {
     return fail('invalid-parameter-value');
+  }
+  // An untagged historical wall retains its existing cap generator and
+  // nominal sizing convention. Convert before creating its trial evaluator.
+  if (parameter === 'rimRoundness' && 'rimRadius' in design.dimensions) {
+    const dimensions = { ...design.dimensions, rimRoundness: value };
+    delete dimensions.rimRadius;
+    design = { ...design, dimensions };
   }
   const { dimensions, profile } = design;
   const custom = profile.kind !== 'default';
@@ -109,6 +117,8 @@ export function editUnifiedDesign(design, intention, options = {}) {
       }
       return direct(patch, evaluate(patch));
     }
+    case 'rimRoundness':
+      return solve({ rimRoundness: value });
     case 'wallThickness':
     case 'rimRadius': {
       const patch = parameter === 'wallThickness' ? { thickness: value } : { rimRadius: value };

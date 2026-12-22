@@ -10,9 +10,9 @@ import { validDisplaySpec, validateDisplay } from '../rendering/displayValidatio
 
 export const PROTOCOL_VERSION = 2;
 export const POLICY = immutableGeometrySnapshot({
-  engine: 'manifold-3d@4.0.0', construction: 3, display: 1, sampling: 1, provenance: 1,
-  validation: 1, classifier: 2, integrator: 1, derivation: 1,
-  measurement: MEASUREMENT_VERSION, solver: 3, units: { length: 'mm', volume: 'mL' },
+  engine: 'manifold-3d@4.0.0', construction: 5, display: 1, sampling: 1, provenance: 1,
+  validation: 1, classifier: 3, integrator: 1, derivation: 1,
+  measurement: MEASUREMENT_VERSION, solver: 5, units: { length: 'mm', volume: 'mL' },
   precision: 'binary64', lengthTolerance: LENGTH_POLICY, volumeTolerance: RELATIVE_PRECISION
 });
 

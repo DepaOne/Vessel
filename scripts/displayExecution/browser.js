@@ -49,11 +49,32 @@ async function roundTrip() {
   return saved;
 }
 
+async function initialRim() {
+  step = 'Rim on initial design';
+  const mode = find('#rim-mode');
+  check(mode?.value === 'normal' && [...mode.options].map(o => o.value).join() === 'normal,horizontal,custom',
+    'Missing termination choices on startup');
+  const original = await save(), start = state();
+  check(active(original).profile.kind === 'default', 'Startup changed the default profile');
+  await rim('horizontal');
+  check(number('height') === start.height && number('volume') === start.volume, 'Horizontal changed the upright wall');
+  await rim('custom');
+  await change('rim-angle', -30);
+  check(number('height') > start.height && number('volume') > start.volume, 'Custom termination was not constructed');
+  const saved = await roundTrip();
+  check(equalSnapshot(saved.profile, active(original).profile) && saved.dimensions.rimMode === 'custom' &&
+    saved.dimensions.rimAngle === -30, 'Default source or termination lost on reopen');
+  report.steps.push({ id: step, ...state() });
+  await rim('normal');
+  check(number('height') === start.height && number('volume') === start.volume, 'Normal rim not restored');
+  await open(original);
+}
+
 async function numberFields() {
   report.fields = {};
   for (const [id, target] of Object.entries({
     height: 123.45, diameter: 82.35, thickness: 2.01, volume: 925.25,
-    fillLevel: 85, rimRadius: .35, 'rim-angle': -23.5
+    fillLevel: 85, rimRoundness: 37.5, 'rim-angle': -23.5
   })) {
     step = 'Numerical field ' + id;
     if (id === 'rim-angle') {
@@ -291,48 +312,82 @@ async function sizing() {
   report.steps.push({ id: step, ...state() });
 }
 
+const roundness = () => number('rimRoundness');
+const section = () => find('#container path').getAttribute('d');
+const noError = () => !find('.controls [role=alert]');
+
+// For an upright cylinder read the outer tangent directly from the
+// rendered Section. Its vertical travel from the sharp tip equals R.
+function cylinderRadius() {
+  const [cx, base, outer, , , shoulder] = section().match(/[-+\d.e]+/g).map(Number);
+  return 60 - (base - shoulder) * 32 / (outer - cx);
+}
 async function roundedRims() {
   step = 'Ordered rim roundness';
   await open(project(growthDesign('cylinder'), 'section'));
-  const section = () => find('#container path').getAttribute('d');
   const original = active(await save());
   const paths = new Set();
   let working = 0;
-  for (const radius of [0, .25, .75, 1.5]) {
-    if (radius) await change('rimRadius', radius);
+  for (const percent of [0, 15, 50, 100]) {
+    if (percent) await change('rimRoundness', percent);
     const path = section();
-    check(number('rimRadius') === radius && path.endsWith('Z') && !paths.has(path),
-      'No distinct closed section for radius ' + radius);
+    check(roundness() === percent && path.endsWith('Z') && !paths.has(path),
+      'No distinct closed section for ' + percent + '%');
     paths.add(path);
     check(number('height') === 60 && number('diameter') === 64 && number('volume') > working,
       'Cylinder bounds or rounded capacity');
     working = number('volume');
-    report.steps.push({ id: 'Radius ' + radius, ...state() });
+    report.steps.push({ id: 'Roundness ' + percent + '%', ...state() });
   }
-  const maximum = section();
-  for (const [id, target] of [['rimRadius', 2], ['thickness', 2]]) {
+  for (const [id, target, expected] of [['thickness', 10, 5], ['thickness', 6, 3], ['rimRoundness', 50, 1.5]]) {
     await change(id, target);
-    check(section() === maximum && number('rimRadius') === 1.5 && number('thickness') === 3 &&
-      number('volume') === working && find('.controls [role=alert]'), 'Infeasible ' + id + ' lost valid rim');
+    const percent = id === 'thickness' ? 100 : 50;
+    check(roundness() === percent && Math.abs(cylinderRadius() - expected) < 1e-6 && noError(),
+      'Percentage lost after ' + id + ' or wrong tangent ' + cylinderRadius());
+    report.steps.push({ id: 'Wall ' + number('thickness'), percent, radius: cylinderRadius(), ...state() });
   }
+  const saved = await roundTrip();
+  check(equalSnapshot(saved.profile, original.profile) && saved.dimensions.rimRoundness === 50 &&
+    !('rimRadius' in saved.dimensions), 'Save did not preserve profile and percentage intent');
   await change('thickness', 4);
-  check(number('thickness') === 4 && number('rimRadius') === 1.5 && section() !== maximum &&
-    number('volume') < working, 'Feasible wall edit lost rounding');
-  check(equalSnapshot(active(await save()).profile, original.profile), 'Rounding modified the authored profile');
+  check(roundness() === 50 && Math.abs(cylinderRadius() - 1) < 1e-6, 'Reopen lost proportional intent');
+
+  step = 'Read absolute radius';
+  const legacy = growthDesign('cylinder');
+  legacy.dimensions.rimRadius = .75;
+  await open(project(legacy, 'section'));
+  check(roundness() === 50 && Math.abs(cylinderRadius() - .75) < 1e-6, 'Legacy appearance changed');
+  await change('thickness', 6);
+  check(roundness() === 50 && Math.abs(cylinderRadius() - 1.5) < 1e-6, 'Legacy intent lost');
+
+  step = 'Preserve legacy angle on Open';
+  const inclined = growthDesign('cylinder', 6);
+  Object.assign(inclined.dimensions, { rimMode: 'custom', rimAngle: 60, rimRadius: 3 });
+  await open(project(inclined, 'section'));
+  const prior = section();
+  check(roundness() === 100 && number('height') === 51.80385, 'Legacy inclined cap moved on Open');
+  await roundTrip();
+  check(section() === prior, 'Legacy inclined cap moved on Save As');
+  await change('rim-angle', 40);
+  check(roundness() === 100 && number('height') === 60 && noError(), 'Rim edit lost the full crown');
+  historyButton('Undo').click();
+  await ready();
+  check(section() === prior && number('rim-angle') === 60, 'Undo failed to restore legacy angle');
+  report.steps.push({ id: step, ...state() });
 
   step = 'Repair saved roundness';
   const invalid = growthDesign('cylinder');
   invalid.dimensions.rimRadius = 2;
   await open(project(invalid, 'section'));
-  check(number('rimRadius') === 2 && find('#height').disabled && find('#volume').disabled &&
+  check(find('#height').disabled && find('#volume').disabled &&
     section().endsWith('Z') && document.body.textContent.includes('Showing the sharp rim'),
-  'Infeasible saved radius lost the original value or unlabelled the sharp preview');
-  await change('rimRadius', .75);
+  'Unlabelled sharp preview of infeasible saved radius');
+  await change('rimRoundness', 50);
   check(!find('#height').disabled && number('volume') > 0 && section().endsWith('Z'), 'Radius repair');
 
   step = 'Rounded terminations';
   await open(project(growthDesign('beaker'), 'section'));
-  await change('rimRadius', .75);
+  await change('rimRoundness', 50);
   const profiles = [section()];
   await rim('horizontal');
   profiles.push(section());
@@ -340,12 +395,12 @@ async function roundedRims() {
   for (const angle of [30, -30]) {
     await change('rim-angle', angle);
     profiles.push(section());
-    check(number('rim-angle') === angle && number('rimRadius') === .75 && number('volume') > 0,
+    check(number('rim-angle') === angle && roundness() === 50 && number('volume') > 0,
       'Custom rounded termination ' + angle);
   }
   check(new Set(profiles).size === 4 && profiles.every(path => path.endsWith('Z')), 'Rounded sections');
   const { dimensions } = await roundTrip();
-  check(dimensions.rimRadius === .75 && dimensions.rimMode === 'custom' && dimensions.rimAngle === -30 &&
+  check(dimensions.rimRoundness === 50 && dimensions.rimMode === 'custom' && dimensions.rimAngle === -30 &&
     section() === profiles.at(-1), 'Lost rounded termination on reopen');
   report.steps.push({ id: step, ...state() });
 
@@ -353,23 +408,105 @@ async function roundedRims() {
   await open(project(growthDesign('cylinder'), 'section'));
   await choose('Lock Volume');
   const locked = state();
-  await change('rimRadius', .75);
+  await change('rimRoundness', 50);
   const compensated = state();
-  check(number('rimRadius') === .75 && compensated.volume === locked.volume &&
+  check(roundness() === 50 && compensated.volume === locked.volume &&
     (compensated.height !== locked.height || compensated.diameter !== locked.diameter), 'No rim compensation');
   historyButton('Undo').click();
   await ready();
-  check(number('rimRadius') === 0 && equalSnapshot(state(), locked), 'Rounded lock Undo');
+  check(roundness() === 0 && equalSnapshot(state(), locked), 'Rounded lock Undo');
   historyButton('Redo').click();
   await ready();
-  check(number('rimRadius') === .75 && equalSnapshot(state(), compensated), 'Rounded lock Redo');
+  check(roundness() === 50 && equalSnapshot(state(), compensated), 'Rounded lock Redo');
   report.steps.push({ id: step, ...compensated });
+  await change('thickness', 6);
+  check(roundness() === 50 && number('thickness') === 6 && number('volume') === locked.volume,
+    'Thickness lost percentage or locked Volume');
+}
+
+async function angleSweep() {
+  for (const kind of ['default', 'cylinder']) {
+    const design = growthDesign('cylinder', 6);
+    if (kind === 'default') design.profile = { kind: 'default' };
+    design.dimensions.rimMode = 'custom';
+    await open(project(design, 'section'));
+    for (const percent of [0, 50, 100]) {
+      step = 'Custom ' + kind + ' ' + percent + '%';
+      if (percent) await change('rimRoundness', percent);
+      const measurements = new Map(), sections = new Map();
+      for (const angle of [0, 40, 60, 40, 0, -40, -60, -40, 0]) {
+        if (number('rim-angle') !== angle) await change('rim-angle', angle);
+        const s = state(), path = section();
+        check(number('rim-angle') === angle && roundness() === percent && noError() && path.endsWith('Z') &&
+          s.volume > 0 && (percent !== 100 || s.height === 60), 'Lost position or invalid ' + step + ' ' + angle);
+        if (measurements.has(angle)) check(equalSnapshot(measurements.get(angle), s) &&
+          sections.get(angle) === path, 'Angle reversal changed ' + step);
+        measurements.set(angle, s);
+        sections.set(angle, path);
+      }
+      if (percent < 100) check(new Set(sections.values()).size === 5, 'Missing inclination ' + step);
+      else check(new Set([...measurements.values()].map(s => s.volume)).size === 1, 'Crown drift ' + step);
+      report.steps.push({ id: step, sweep: Object.fromEntries(measurements) });
+    }
+  }
+}
+
+async function rimStops() {
+  for (const [kind, mode, wall, locked, short] of [
+    ['default', 'normal', 10, false], ['default', 'custom', 3, true],
+    ['cylinder', 'normal', 10, true], ['beaker', 'horizontal', 3, false],
+    ['cylinder', 'custom', 6, false],
+    // A 10 mm tall vessel has only 2 mm of inner wall before Volume compensation.
+    // The default generator also reserves 0.1 mm of straight wall.
+    ['default', 'normal', 8, true, [46, 47]], ['cylinder', 'normal', 8, true, [48, 49]]
+  ]) {
+    step = 'Scrub stop ' + kind + ' ' + mode + ' ' + wall;
+    const design = growthDesign(kind === 'default' ? 'cylinder' : kind, wall);
+    if (kind === 'default') design.profile = { kind: 'default' };
+    if (short) design.dimensions.height = 10;
+    if (mode !== 'normal') design.dimensions.rimMode = mode;
+    if (mode === 'custom') design.dimensions.rimAngle = -30;
+    await open(project(design, 'section'));
+    if (locked) await choose('Lock Volume');
+    const initial = state(), sharp = section(), input = find('#rimRoundness');
+    const beyond = 120;
+    const drag = scrub(input);
+    drag.move(beyond);
+    await waitFor(() => section() !== sharp, step + ' live boundary');
+    const maximum = section(), limit = roundness();
+    check(short ? limit >= short[0] && limit < short[1] : limit === 100, 'Unexpected limit ' + limit);
+    drag.move(beyond + 10);
+    drag.move(beyond + 9.5);
+    await waitFor(() => Math.abs(roundness() - (limit - .5)) < 1e-6 && section() !== maximum, step + ' first pixel back');
+    check(view().dataset.quality === 'full' && noError(), 'Reduced quality or spurious rejection');
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    drag.end();
+    await ready();
+    check(roundness() === 0 && section() === sharp && equalSnapshot(state(), initial) && historyButton('Undo').disabled,
+      'Escape did not restore the gesture');
+
+    // Release before a preview can return.
+    const release = scrub(input);
+    release.move(beyond);
+    release.end();
+    await ready();
+    check(roundness() === limit && section() === maximum && noError(), 'Boundary lost on release');
+    if (locked) check(number('volume') === initial.volume && number('height') !== initial.height, 'Lost compensation');
+    report.steps.push({ id: step, limit, locked, ...state() });
+    historyButton('Undo').click();
+    await ready();
+    check(roundness() === 0 && historyButton('Undo').disabled && equalSnapshot(state(), initial), 'Expected one Undo');
+    historyButton('Redo').click();
+    await ready();
+    check(roundness() === limit && section() === maximum, 'Redo lost boundary');
+    await change('rimRoundness', short ? 100 : 101);
+    check(roundness() === limit && section() === maximum && !noError(), 'Typed excess was not rejected');
+  }
 }
 
 async function repairs() {
   step = 'Rim collision';
   await open(project(growthDesign('rim-collision'), 'section'));
-  const section = () => find('#container path').getAttribute('d');
   check(find('#height').disabled && find('#volume').disabled && !section().endsWith('Z'),
     'Unsupported collision exposed measurements or a fake interior');
   check(section().includes('L'), 'Missing colliding exterior');
@@ -391,7 +528,7 @@ async function repairs() {
   const before = state();
   button('Reset to Default Shape').click();
   await ready();
-  check(!find('#rim-mode') && find('#rimRadius'), 'Reset still displays ordered controls');
+  check(find('#rim-mode')?.value === 'normal' && find('#rimRoundness'), 'Reset lost default rim controls');
   historyButton('Undo').click();
   await ready();
   check(equalSnapshot(state(), before), 'Undo reset');
@@ -407,6 +544,7 @@ async function run() {
     return createWorkerTransport({ observe });
   });
   try {
+    await initialRim();
     const canvas = view().querySelector('canvas');
     const gl = canvas.getContext('webgl2');
     const debug = gl.getExtension('WEBGL_debug_renderer_info');
@@ -416,6 +554,8 @@ async function run() {
     await modes(canvas);
     await sizing();
     await roundedRims();
+    await angleSweep();
+    await rimStops();
     if (window.location.hash !== '#smoke') {
       await repairs();
       for (const [name, exercise] of Object.entries({ drawingCheck, handleCheck, lockedCheck })) {

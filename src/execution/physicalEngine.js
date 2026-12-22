@@ -5,6 +5,8 @@ import { editPhysicalDesign, verifyProfileResize } from '../domain/physicalParam
 import { validDimensions, validSource } from '../domain/sizingVerification';
 import { profilesAgree } from '../domain/designProfile';
 import { editGenerated } from './generatedEditing';
+import { defaultRoundnessLimit } from '../domain/defaultRim';
+import { orderedRoundnessLimit } from '../domain/growth/materialGrowth';
 import { prepareDisplay } from '../rendering/displayPreparation';
 import { ownSource } from './ownedSource';
 
@@ -31,7 +33,8 @@ function sourceFor(owners, ticket, design, stats) {
 
 function sameConstruction(a, b) {
   return a.height === b.height && a.diameter === b.diameter &&
-    a.thickness === b.thickness && a.rimRadius === b.rimRadius && a.rimMode === b.rimMode && a.rimAngle === b.rimAngle;
+    a.thickness === b.thickness && a.rimRadius === b.rimRadius && a.rimRoundness === b.rimRoundness &&
+    a.rimMode === b.rimMode && a.rimAngle === b.rimAngle;
 }
 
 function startingEvidence({ material, source, spill, capacity }) {
@@ -44,7 +47,7 @@ function startingEvidence({ material, source, spill, capacity }) {
 
 // Only transfer verified fields. In particular, neither the proposal nor
 // its diagnostic data can provide a replacement profile or document.
-function project(result, ticket, stats, base = null) {
+function project(result, ticket, stats, base = null, rimRoundnessLimit = null) {
   const { ok, reason, stage, method, evaluations, constraints, residuals, diagnostics } = result;
   const d = ok ? result.design : null;
   const measurements = ok ? result.measurements : null;
@@ -54,7 +57,7 @@ function project(result, ticket, stats, base = null) {
       ok, reason, stage: stage ?? 'input', method: method ?? null, evaluations: evaluations ?? 0,
       constraints: constraints ?? {}, residuals: residuals ?? {}, diagnostics: diagnostics ?? null,
       ...(result.lastSupportedResiduals && { lastSupportedResiduals: result.lastSupportedResiduals }),
-      patch, stats, base, lockedWorkingMl: ok && result.lockedWorkingMl !== undefined
+      patch, stats, base, rimRoundnessLimit, lockedWorkingMl: ok && result.lockedWorkingMl !== undefined
         ? result.lockedWorkingMl : ticket.lockedWorkingMl,
       requestedWorkingMl: d?.dimensions.volume ?? null,
       achievedWorkingMl: measurements?.capacity.workingMl ?? null, brimMl: measurements?.capacity.brimMl ?? null
@@ -193,7 +196,14 @@ export function createPhysicalEngine() {
     if (result.ok && ticket.context !== 'candidate' && last !== owner.geometry) {
       owner.preview = last;
     }
-    return project(result, ticket, stats, base);
+    // A drag uses the accepted construction's limit throughout. Keep limit
+    // discovery out of the preview loop and every compact sizing trial.
+    let rimRoundnessLimit = null;
+    if (result.ok && (ticket.operation === 'measure' || ticket.phase === 'final')) {
+      if (profile.kind === 'default') rimRoundnessLimit = defaultRoundnessLimit(result.design.dimensions);
+      else if (last?.construction === 'growth') rimRoundnessLimit = orderedRoundnessLimit(last, settings);
+    }
+    return project(result, ticket, stats, base, rimRoundnessLimit);
   }
   return { execute, clear, adopt };
 }

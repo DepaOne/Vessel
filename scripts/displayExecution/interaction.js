@@ -257,11 +257,11 @@ async function runProbe() {
       for (const mode of ['surface', 'technical', 'wireframe']) {
         await open(project(cylinder, mode));
         const initial = number('volume');
-        await sustain('roundness-' + mode, 'rimRadius', i => .1 + i / 100);
-        check(number('rimRadius') === .82 && number('volume') > initial, 'Rounded release lost capacity change');
+        await sustain('roundness-' + mode, 'rimRoundness', i => 10 + i);
+        check(number('rimRoundness') === 82 && number('volume') > initial, 'Rounded release lost capacity change');
         button('Undo').click();
         await ready();
-        check(number('rimRadius') === 0 && number('volume') === initial && button('Undo').disabled,
+        check(number('rimRoundness') === 0 && number('volume') === initial && button('Undo').disabled,
           'Rim scrub history');
       }
     }

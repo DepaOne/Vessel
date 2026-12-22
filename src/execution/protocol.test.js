@@ -41,6 +41,35 @@ test.each([active(defaultFile), active(legacy)])('historical measurements agree 
   expect(validateReply(job, reply)).toBe(false);
 });
 
+test('the verified scrub stop is bounded worker feedback, never a saved dimension', () => {
+  const { job, reply } = run(active(defaultFile));
+  expect(reply.result.rimRoundnessLimit).toBe(100);
+  expect(reply.result.patch.dimensions).not.toHaveProperty('rimRoundnessLimit');
+  for (const limit of [NaN, -0.01, 100.01, '1']) {
+    reply.result.rimRoundnessLimit = limit;
+    expect(validateReply(job, reply)).toBe(false);
+  }
+  const old = run(active(legacy));
+  old.reply.result.rimRoundnessLimit = 1;
+  expect(validateReply(old.job, old.reply)).toBe(false);
+});
+
+test('percentage edits bind intent and derived radius independently', () => {
+  const design = active(defaultFile);
+  const intent = { ...edit('rimRoundness', 60), designId: design.id };
+  const { job, reply } = run(design, { operation: 'generated-edit', intent });
+  expect(reply.result.measurements.rim).toEqual({ fullRadiusMm: 1, radiusMm: 0.6 });
+  expect(validateReply(job, reply)).toBe(true);
+  const wrong = clone(reply);
+  wrong.result.measurements.rim.radiusMm = 0.61;
+  expect(validateReply(job, wrong)).toBe(false);
+  const altered = clone(reply);
+  altered.result.patch.dimensions.rimRoundness = 100;
+  altered.result.measurements.construction.rimRoundness = 100;
+  altered.result.measurements.rim.radiusMm = 1;
+  expect(validateReply(job, altered)).toBe(false);
+});
+
 test('a reply cannot add a rim mode to an unrelated edit or supply a historical fallback', () => {
   const { job, reply } = run(flare, { operation: 'solve', intent: { height: 100 } });
   const altered = clone(reply);

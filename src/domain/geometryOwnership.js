@@ -25,7 +25,7 @@ function geometryInputs(design, options) {
   return { profile: p && { kind: p.kind, sectionKind: p.sectionKind, points: p.points, legacySamples: p.legacySamples,
     editor: p.editor && { anchors: p.editor.anchors, segments: p.editor.segments } },
   dimensions: d && { height: d.height, diameter: d.diameter, thickness: d.thickness, rimRadius: d.rimRadius,
-    rimMode: d.rimMode, rimAngle: d.rimAngle }, options };
+    rimRoundness: d.rimRoundness, rimMode: d.rimMode, rimAngle: d.rimAngle }, options };
 }
 
 /** One bounded, lazy cache per context. Publication never derives geometry.

@@ -10,7 +10,7 @@ const decimal = text => /^[+-]?(?:\d+\.?\d*|\.\d+)$/.test(text.trim()) ? Number(
 // with commit=false discards the samples, including any pending preview.
 export default function WareNumberField({
   id, label, unit, value, min, max, step = 1, smallStep = step / 10, largeStep = step * 10,
-  unitsPerPixel = 1, resetValue, disabled = false, confirming = false,
+  unitsPerPixel = 1, scrubMin = min, scrubMax, rejectOutOfRange = false, resetValue, disabled = false, confirming = false,
   onChange, onInteractionStart, onInteractionEnd, onInvalid
 }) {
   const input = useRef(null);
@@ -29,6 +29,23 @@ export default function WareNumberField({
     if (request?.released && !confirming) setRequest(null);
   }, [request, confirming]);
 
+  // Volume compensation or a preceding confirmation can tighten the stop
+  // during a drag. Rebase both the display and the next pixel of motion.
+  useLayoutEffect(() => {
+    const p = pointer.current, active = gesture.current;
+    if (p && active && scrubMax != null && p.peak > scrubMax) {
+      const back = p.peak - p.value;
+      p.value = active.value = back ? Math.max(scrubMin, Number((scrubMax - back).toFixed(5))) : scrubMax;
+      p.peak = scrubMax;
+      setRequest({ value: p.value, released: false });
+    } else if (p && active && p.trough < scrubMin) {
+      const back = p.value - p.trough;
+      p.value = active.value = back ? Math.min(scrubMax ?? max, Number((scrubMin + back).toFixed(5))) : scrubMin;
+      p.trough = scrubMin;
+      setRequest({ value: p.value, released: false });
+    }
+  }, [scrubMax, scrubMin, max]);
+
   function clearText() {
     draft.current = null;
     setText(null);
@@ -42,7 +59,7 @@ export default function WareNumberField({
 
   function sample(next) {
     if (!gesture.current) {
-      if (onInteractionStart?.() === false) return;
+      if (onInteractionStart?.(!!pointer.current) === false) return;
       gesture.current = { start: shown, value: shown, previous: request };
       clearText();
     }
@@ -68,7 +85,7 @@ export default function WareNumberField({
       if (!commit || raw === '') return;
       const number = decimal(raw);
       if (number === shown) return;
-      if (Number.isFinite(number)) submit(clamp(number));
+      if (Number.isFinite(number) && (!rejectOutOfRange || number === clamp(number))) submit(clamp(number));
       else onInvalid?.(label);
     }
   }
@@ -94,10 +111,17 @@ export default function WareNumberField({
     // residue between events, but discard overshoot at either limit.
     p.x = event.clientX;
     const gain = event.altKey ? fineScrubFactor : 1;
-    p.value = clamp(p.value + dx * unitsPerPixel * gain);
+    // The physical stop applies only to pointer travel. Discard the excess
+    // here, before sampling, so one pixel back moves off either stop.
+    const stop = scrubMax ?? max;
+    p.value = Math.max(scrubMin, Math.min(stop, p.value + dx * unitsPerPixel * gain));
+    p.peak = p.value === scrubMin ? scrubMin : Math.max(p.peak ?? scrubMin, p.value);
+    p.trough = p.value === stop ? stop : Math.min(p.trough ?? stop, p.value);
     // A typed value can have more digits than a pointer sample. Returning
     // to the origin must still restore the exact starting value.
-    sample(Number((p.value - p.start).toFixed(5)) === 0 ? p.start : Number(p.value.toFixed(5)));
+    const atStart = p.start != null && Number((p.value - p.start).toFixed(5)) === 0;
+    sample(p.value === stop || p.value === scrubMin ? p.value :
+      atStart ? p.start : Math.min(stop, Math.max(scrubMin, Number(p.value.toFixed(5)))));
   }
 
   function up(event) {

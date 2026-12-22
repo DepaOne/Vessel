@@ -31,6 +31,25 @@ function delayed(design = base, options = {}) {
 beforeEach(() => jest.useFakeTimers());
 afterEach(() => jest.useRealTimers());
 
+test('a queued rim scrub uses the newly confirmed thickness and keeps the first pixel back', () => {
+  const design = { ...base, profile: { kind: 'default' }, dimensions: { ...base.dimensions, height: 10, thickness: 3 } };
+  const { host, jobs } = delayed(design);
+  host.measure();
+  jobs[0].deliver();
+  expect(host.getSnapshot().rimRoundnessLimit).toBe(100);
+  host.edit('wallThickness', 8);
+  const gesture = host.beginGesture('rimRoundness', true);
+  gesture.input(100);
+  gesture.input(99.5);
+  gesture.end();
+  jobs[1].deliver();
+  expect(jobs[2].job.ticket.intent.value).toBe(47);
+  jobs[2].deliver();
+  expect(host.getSnapshot()).toMatchObject({ rimRoundnessLimit: 47.5, undoCount: 2,
+    design: { dimensions: { thickness: 8, rimRoundness: 47 } } });
+  host.dispose();
+});
+
 test.each([
   ['height', 100], ['diameter', 75], ['wallThickness', 4], ['rimRadius', 1],
   ['fillPercentage', 80], ['targetUsableVolume', 225], ['preserveProfileProportions', true],

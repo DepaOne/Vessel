@@ -5,7 +5,7 @@ import { sampleDesign, signedVolumeMl } from '../../testFixtures/ordered/integra
 import { deriveDesignGeometry } from '../deriveDesignGeometry';
 import { immutableGeometrySnapshot } from '../geometryOwnership';
 import { displayPoints, prepareDisplay, validateDisplay } from '../../rendering/displayPreparation';
-import { roundRim } from './roundRim';
+import { orderedRimLimit, percentageLimit, rimLimit, roundByPercentage, roundRim } from './roundRim';
 
 beforeAll(async () => { await installTestGrowth(); });
 const grow = (source, rimRadius, changes = {}) => {
@@ -119,8 +119,10 @@ test.each([['bowl', 0.4], ['bowl', 0.8], ['rolled-lip', 1.5], ['rolled-lip', 1.9
 test.each([0.1, 0.5, 3, 10])('maximum and excessive requests on a %f mm parallel wall', thickness => {
   const r = thickness / 2;
   const g = grow('cylinder', r, { thickness });
+  expect(orderedRimLimit(g)).toBe(r);
   checkContacts(g, grow('cylinder', 0, { thickness }), r);
   const refused = grow('cylinder', r + 0.00001, { thickness });
+  expect(orderedRimLimit(refused)).toBe(r);
   expect(refused.material.reason).toBe('rim-radius-cap-limit');
   expect(refused.material.boundary).toBeUndefined();
   expect(refused.physicalMeasurements.capacity.available).toBe(false);
@@ -130,6 +132,7 @@ test.each([0.1, 0.5, 3, 10])('maximum and excessive requests on a %f mm parallel
 
 test('local wall run can limit fillets before half thickness', () => {
   const short = sampleDesign([{ x: 0, y: 0 }, { x: 32, y: 0 }, { x: 32, y: 4 }]);
+  expect(orderedRimLimit(grow(short, 0))).toBe(0.99999);
   expect(grow(short, 0.9).capacity.status).toBe('resolved');
   expect(grow(short, 1.1).material.reason).toBe('rim-radius-wall-limit');
 });
@@ -141,7 +144,46 @@ test('a nearby return intruding into a rolling disc prevents a local cut', () =>
   const ring = { ...sharp, vertices, edges: [...edges.slice(0, 4), edges[3], edges[3], ...edges.slice(4)]
     .map((e, i) => ({ ...e, from: i, to: (i + 1) % vertices.length })) };
   expect(roundRim(ring, 1, 1).reason).toBe('rim-radius-collision');
+  const limit = rimLimit(ring, 1);
+  expect(limit).toBeLessThan(1);
+  expect(roundRim(ring, 1, limit).boundary).toBeDefined();
+  expect(roundRim(ring, 1, limit + 0.00001).reason).toBe('rim-radius-collision');
+  const support = { sharpBoundary: ring, terminalStart: 1, fullRimRadius: 1.5, slope: 0, tangent: [0, 1] };
+  const percent = percentageLimit(support);
+  expect(percent).toBeLessThan(100);
+  const edge = roundByPercentage(support, percent).boundary.rounding;
+  expect(edge.outerCap).toBeLessThan(edge.innerCap);
+  expect(roundByPercentage(support, percent + 0.00001).reason).toBe('rim-radius-collision');
+  expect(roundByPercentage(support, 100).reason).toBe('rim-radius-collision');
+  expect(orderedRimLimit(grow('rim-collision', 0))).toBeNull();
   expect(grow('rim-collision', 0.5).material.reason).toBe(grow('rim-collision', 0).material.reason);
+});
+
+test.each(modes)('radius stop matches verified $rimMode $rimAngle° geometry after trimming', mode => {
+  for (const source of ['cylinder', 'beaker', 'bowl', 'rolled-lip']) {
+    const sharp = grow(source, 0, mode);
+    const limit = orderedRimLimit(sharp);
+    expect(limit).toBeGreaterThan(0);
+    const atLimit = grow(source, limit, mode);
+    expect(atLimit.physicalMeasurements.material.available).toBe(true);
+    expect(orderedRimLimit(atLimit)).toBe(limit);
+    expect(orderedRimLimit(grow(source, limit / 2, mode))).toBe(limit);
+    expect(grow(source, limit + 0.00001, mode).material.reason).toMatch(/^rim-radius-/);
+    expect(atLimit.physicalMeasurements).not.toHaveProperty('sharpBoundary');
+  }
+});
+
+test('a shallow cylinder has different physical stops under opposing inclinations', () => {
+  const cap = angle => grow('cylinder', 0, { height: 5, rimMode: 'custom', rimAngle: angle });
+  expect(orderedRimLimit(cap(30))).toBe(0.4641);
+  expect(orderedRimLimit(cap(-30))).toBe(1.5);
+});
+
+test('an accepted direct entry between the final two pointer ticks stays exact', () => {
+  const r = 1.5000001;
+  const g = grow('cylinder', r, { thickness: 2 * r });
+  expect(g.physicalMeasurements.material.available).toBe(true);
+  expect(orderedRimLimit(g)).toBe(r);
 });
 
 test.each(['section', 'surface', 'wireframe', 'technical'])('%s traverses the same full quality rounded ring', mode => {

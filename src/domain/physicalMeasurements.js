@@ -169,12 +169,16 @@ export function measurePhysicalGeometry(result, design, sourceBounds, options, c
   const { interpretation, exterior, material, cavity, capacity } = result;
   const d = design?.dimensions ?? {};
   const construction = { height: scalar(d.height), diameter: scalar(d.diameter),
-    thickness: scalar(d.thickness), rimRadius: scalar(d.rimRadius),
+    thickness: scalar(d.thickness), ...(d.rimRoundness !== undefined
+      ? { rimRoundness: scalar(d.rimRoundness) } : { rimRadius: scalar(d.rimRadius) }),
     ...(d.rimMode !== undefined && { rimMode: typeof d.rimMode === 'string' ? d.rimMode : null }),
     ...(d.rimAngle !== undefined && { rimAngle: scalar(d.rimAngle) }) };
   const growth = result.diagnostics?.growth;
   const contoursOnly = !!(growth && material.contours && !material.boundary);
   const ordered = interpretation === 'complete-exterior';
+  const fullRadiusMm = ordered ? result.growth?.fullRimRadius : d.thickness / 2;
+  const radiusMm = ordered ? material.boundary?.rounding?.radius ?? 0 :
+    d.rimRadius ?? fullRadiusMm * (d.rimRoundness / 100);
   const { generated, verified } = generatedMeasurements(result, d);
   const external = ordered && exterior.status === 'valid' ? profileBounds(exterior.profile) : null;
   const exteriorFailure = external && external.minX >= 0 && finite(external.maxX * 2) &&
@@ -212,6 +216,8 @@ export function measurePhysicalGeometry(result, design, sourceBounds, options, c
     measurementVersion: MEASUREMENT_VERSION, derivationVersion: 1, options: optionEvidence(options),
     ...(contoursOnly && { contourBounds: { ...material.bounds } }),
     interpretation, construction,
+    rim: { fullRadiusMm: scalar(fullRadiusMm), radiusMm: scalar(radiusMm),
+      ...(ordered && d.rimMode === 'horizontal' && { normalToWall: result.growth?.slope === 0 }) },
     units: { length: 'mm', volume: 'mL' }, frame: 'construction-y-up',
     source: !exteriorFailure || generated ? sourceFrame(design?.profile, sourceBounds, construction, ordered) : null,
     exterior: authored, first: endpoint(0), terminal: endpoint(outer.points?.length - 1),

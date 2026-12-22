@@ -40,8 +40,20 @@ export function growthBranch(boundary, cavity, spill, sharp) {
   }
   const { edges, vertices } = boundary;
   const wet = [], crest = [];
+  // Tilting the same terminal face can move the crest between its ends.
+  // That face still bounds the same liquid basin. Retain every wet wall
+  // feature and the adjacent dry source, including those on returning lips.
+  const cap = edges.findIndex(e => e.role === 'rim-closure');
+  const stop = cavity.materialBoundaryEdgeIndices.at(-1);
+  const onRim = cap > 0 && (stop === cap || stop === cap + 1);
   for (const i of cavity.materialBoundaryEdgeIndices) {
+    if (onRim && i === cap) break;
     if (!appendFeatures(wet, edges[i])) return null;
+  }
+  if (onRim) {
+    const dry = [];
+    if (!appendFeatures(dry, edges[cap - 1], true)) return null;
+    return 'axis/' + wet.join(',') + '/rim/' + dry[0];
   }
   // Continue the same reverse traversal from the opening. Include the
   // complete level run and the first dry edge, even across the ring seam.

@@ -6,6 +6,8 @@ import { createJob, ownDesign, patchedDesign, validateJob } from './protocol';
 import { createAcceptedSession } from './acceptedSession';
 import { createPresentation } from './presentation';
 import { createDraft } from './draftTransaction';
+import { createRimScrub } from './rimScrub';
+import { compatibleRim, roundnessPercent } from '../domain/rimRoundness';
 
 let lifetimes = 0;
 const navigationKeys = new Set(['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight',
@@ -24,12 +26,15 @@ export function createEditHost({ design, document, lockedWorkingMl = null, requi
   const settings = immutableGeometrySnapshot(geometryOptions);
   let disposed = false, timer = null, pending = null, following = null;
   let gesture = null, draft = null, preview = null, measurements = null, error = null;
-  let queued = false, rangeFeedback = null;
+  let queued = false, rangeFeedback = null, rimRoundnessLimit = null, rimRoundnessMinimum = 0;
   let openReader = null, importReader = null;
+  let opening = !!document;
   const confirmed = () => pending?.phase === 'final';
   const getSnapshot = () => Object.freeze(disposed ? { disposed: true, pending: false } : {
     ...session.snapshot(), ...view.state(), measurements, confirming: confirmed(), error, preview: draft ? draft.preview() : preview,
-    draft: draft?.model() ?? null, rangeFeedback, pending: !!(pending || following || queued || gesture?.changed),
+    draft: draft?.model() ?? null, rangeFeedback, rimRoundnessLimit: measurements ? rimRoundnessLimit : null,
+    rimRoundnessMinimum: measurements ? rimRoundnessMinimum : 0,
+    pending: !!(pending || following || queued || gesture?.changed),
     disposed
   });
   // Complete a physical sample AND its display before starting the newest
@@ -44,7 +49,7 @@ export function createEditHost({ design, document, lockedWorkingMl = null, requi
         queued = false;
         if (draft) dispatch('draft', draft.model(), null, 'preview', 'draft');
         else dispatch('edit', gesture.start, { type: 'set-parameter', designId: gesture.start.id,
-          parameter: gesture.parameter, value: gesture.value }, 'preview');
+          parameter: gesture.parameter, value: gesture.value }, 'preview', 'current', gesture.scrub);
         return;
       }
     }
@@ -102,9 +107,19 @@ export function createEditHost({ design, document, lockedWorkingMl = null, requi
     return true;
   }
 
-  function dispatch(operation, subject, intent, phase, context = 'current') {
+  function dispatch(operation, subject, intent, phase, context = 'current', scrub = null, retry = null) {
     view.invalidate();
     const priorError = error;
+    if (operation === 'edit' && subject.dimensions.rimRadius > 0 &&
+        ['rimMode', 'rimAngle', 'wallThickness'].includes(intent.parameter)) {
+      const percent = roundnessPercent(subject.dimensions, measurements);
+      if (percent != null) intent = { ...intent, rimRoundness: percent };
+    }
+    if (scrub) {
+      const value = retry ?? scrub.begin(roundnessPercent(subject.dimensions, measurements) ?? 0, intent.value,
+        measurements ? rimRoundnessMinimum : 0, measurements ? rimRoundnessLimit ?? 100 : 100, session.lock() != null);
+      intent = { ...intent, value };
+    }
     if (operation === 'edit' && subject.profile.sectionKind !== 'complete-exterior') operation = 'generated-edit';
     const base = session.current();
     const version = session.identity();
@@ -130,7 +145,30 @@ export function createEditHost({ design, document, lockedWorkingMl = null, requi
     const delivered = (result, authority) => {
       if (!current()) return;
       pending = null;
+      if (opening) {
+        opening = false;
+        if (operation === 'measure' && result.ok && !gesture) {
+          const converted = compatibleRim(subject, result.measurements);
+          if (converted) {
+            session.upgradeRim(converted);
+            return measure();
+          }
+        }
+      }
+      if (scrub) {
+        const { retry: next, limit, lower, excess } = scrub.check(intent.value, result);
+        if (limit != null) {
+          if (lower) rimRoundnessMinimum = limit;
+          else rimRoundnessLimit = limit;
+          if (gesture?.scrub === scrub) gesture.value = Math.min(100, Math.max(0, Number((gesture.value - excess).toFixed(5))));
+        }
+        if (next != null) return dispatch(operation, subject, intent, phase, context, scrub, next);
+      }
       const provisional = operation === 'draft' || (phase === 'preview' && operation !== 'measure');
+      if (!provisional && result.ok) {
+        rimRoundnessLimit = result.rimRoundnessLimit;
+        rimRoundnessMinimum = 0;
+      }
       if (phase === 'final') rangeFeedback = null;
       if (gesture && provisional && result.ok) {
         // Display-only inspector feedback. The next solve still uses the
@@ -186,13 +224,13 @@ export function createEditHost({ design, document, lockedWorkingMl = null, requi
     }
     return action();
   }
-  function executeEdit(parameter, value, start, feedback = null) {
+  function executeEdit(parameter, value, start, feedback = null, scrub = null) {
     invalidate();
     rangeFeedback = feedback;
     if (!start) error = null;
     importReader = null;
     const source = start ?? session.current();
-    return dispatch('edit', source, { type: 'set-parameter', designId: source.id, parameter, value }, 'final');
+    return dispatch('edit', source, { type: 'set-parameter', designId: source.id, parameter, value }, 'final', 'current', scrub);
   }
   function edit(parameter, value) {
     return confirm(() => {
@@ -202,11 +240,12 @@ export function createEditHost({ design, document, lockedWorkingMl = null, requi
     });
   }
 
-  function beginGesture(parameter) {
+  function beginGesture(parameter, pointer = false) {
     if (disposed || draft || gesture || following) return null;
     if (!confirmed()) invalidate();
     importReader = null;
     const g = { parameter, changed: false, start: confirmed() ? null : session.current(),
+      scrub: pointer && parameter === 'rimRoundness' ? createRimScrub() : null,
       priorError: error, keys: new Set() };
     gesture = g;
     transactionId++;
@@ -215,6 +254,7 @@ export function createEditHost({ design, document, lockedWorkingMl = null, requi
       inputSequence++;
       g.changed = true;
       g.value = value;
+      g.scrub?.input(value);
       if (!confirmed()) {
         preview = null;
         schedulePreview(previewMs);
@@ -231,7 +271,7 @@ export function createEditHost({ design, document, lockedWorkingMl = null, requi
       const feedback = g.start ? rangeFeedback : null;
       gesture = null;
       if (!confirmed()) invalidate();
-      return confirm(() => executeEdit(parameter, g.value, g.start, feedback));
+      return confirm(() => executeEdit(parameter, g.value, g.start, feedback, g.scrub));
     }
     function cancel() {
       if (g !== gesture) return false;
@@ -334,6 +374,7 @@ export function createEditHost({ design, document, lockedWorkingMl = null, requi
         view.reset();
         scheduler.release();
         gesture = draft = importReader = measurements = error = null;
+        opening = true;
         session = createAcceptedSession({ document: parsed.document, requiresSaveAs: parsed.requiresSaveAs,
           original: parsed.requiresSaveAs ? original : null, session: String(++sessionNumber) });
         publish();

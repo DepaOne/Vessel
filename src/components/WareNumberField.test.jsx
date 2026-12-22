@@ -108,6 +108,26 @@ test('clamping does not accumulate overshoot and lost capture cancels', () => {
   expect(input).toHaveValue('5');
 });
 
+test('a geometric stop discards pointer overshoot without clamping direct entry', () => {
+  const { input, onChange, end } = field({
+    min: 0, max: 10, value: 0, step: 0.1, unitsPerPixel: 0.01, scrubMax: 1.258769
+  });
+  down(input);
+  move(input, 500);
+  move(input, 850);
+  expect(input).toHaveValue('1.258769');
+  move(input, 849, { altKey: true });
+  expect(input).toHaveValue('1.25777');
+  move(input, 870);
+  fireEvent.pointerUp(input);
+  expect(end.mock.calls).toEqual([[true]]);
+  expect(onChange.mock.calls).toEqual([[1.258769], [1.25777], [1.258769]]);
+  act(() => input.focus());
+  change(input, '2.1234567');
+  fireEvent.keyDown(input, { key: 'Enter' });
+  expect(onChange).toHaveBeenLastCalledWith(2.1234567);
+});
+
 test('only an enabled field with an explicit default resets', () => {
   const { input, onChange, update } = field();
   const label = screen.getByText('Angle');

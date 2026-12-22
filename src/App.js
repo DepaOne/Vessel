@@ -12,6 +12,7 @@ import ProjectFiles from './components/ProjectFiles';
 import { createEditHost } from './execution/editHost';
 import { createWorkerTransport } from './execution/workerTransport';
 import { getDesignProfilePoints } from './domain/designProfile';
+import { roundnessPercent } from './domain/rimRoundness';
 import { canUndoDesign, canRedoDesign } from './domain/designHistory';
 import { updateDocument, validateDocument } from './utils/wareDocument';
 import { exteriorBounds, validateExterior } from './utils/orderedExternalProfile';
@@ -21,7 +22,7 @@ const windowSize = () => ({ width: window.innerWidth, height: window.innerHeight
 function newProject() {
   // Existing startup vessel. Stored dimensions are inputs, never a resize on Open.
   return updateDocument(null, {
-    height: 105.11, diameter: 118.57, thickness: 1, volume: 1000, fillLevel: 90, rimRadius: 0,
+    height: 105.11, diameter: 118.57, thickness: 1, volume: 1000, fillLevel: 90, rimRoundness: 0,
     activeView: '3D', zoom: 1, renderMode: 'wireframe', showFillLine: false, showDimensions: false,
     viewport: windowSize(), opacity: 0.8, metalness: 0.1, materialRoughness: 0.8, flatShading: false,
     mirror: true, lockRight: true, preserveProfileProportions: true,
@@ -30,8 +31,8 @@ function newProject() {
 }
 
 const messages = {
-  'rim-radius-cap-limit': 'Roundness exceeds the rim face. Reduce the radius or increase thickness.',
-  'rim-radius-wall-limit': 'The rim has too little adjacent wall for this radius. Reduce roundness.',
+  'rim-radius-cap-limit': 'The rim edges cannot meet at this setting. Reduce roundness or change the termination.',
+  'rim-radius-wall-limit': 'There is too little wall for this combination of roundness and termination.',
   'rim-radius-collision': 'Rounding would intersect the wall. Reduce roundness or change the termination.',
   'rim-radius-unsupported': 'This section cannot support a rounded rim. Set roundness to zero.',
   'capacity-unavailable': 'Capacity unavailable. Check the profile and rim.',
@@ -109,7 +110,9 @@ function Studio({ host, snapshot }) {
   const feedback = isEditing ? null : snapshot.rangeFeedback;
   const m = feedback?.measurements ?? snapshot.measurements;
   const shown = feedback?.patch.dimensions ?? dimensions;
-  const { thickness, rimRadius, fillLevel, rimMode = 'normal', rimAngle = 0 } = shown;
+  const { thickness, fillLevel, rimMode = 'normal', rimAngle = 0 } = shown;
+  const rimRoundness = roundnessPercent(shown, m);
+  const rimRadius = m?.rim.radiusMm ?? shown.rimRadius ?? 0;
   const height = m?.material.height ?? m?.exterior.height ?? shown.height;
   const diameter = m?.material.diameter ?? m?.exterior.diameter ?? shown.diameter;
   const calculatedCapacity = m?.capacity.brimMl ?? m?.generated?.historicalBrimMl ?? null;
@@ -163,9 +166,9 @@ function Studio({ host, snapshot }) {
     return true;
   }
 
-  function beginParameterTransaction(parameter) {
+  function beginParameterTransaction(parameter, pointer) {
     if (!current() || isEditing || gesture.current) return false;
-    const controls = host.beginGesture(parameter);
+    const controls = host.beginGesture(parameter, pointer);
     if (!controls) {
       setNotice('Finish the pending edit first.');
       return false;
@@ -196,7 +199,7 @@ function Studio({ host, snapshot }) {
       confirming: busy,
       onChange: next => edit(parameter, next),
       onInvalid: label => setNotice('Enter a number for ' + label + '.'),
-      onInteractionStart: () => beginParameterTransaction(parameter),
+      onInteractionStart: pointer => beginParameterTransaction(parameter, pointer),
       onInteractionEnd: finishParameterTransaction
     };
   }
@@ -396,7 +399,7 @@ function Studio({ host, snapshot }) {
               )}
               <WareNumberField {...field('wallThickness')} id="thickness" label="Thickness" unit="mm"
                 min={0.1} max={10} step={0.1} value={thickness} resetValue={1} />
-              {ordered && <>
+              {(ordered || profile.kind === 'default') && <>
                 <div className="control-group">
                   <label htmlFor="rim-mode">Rim termination</label>
                   <select id="rim-mode" value={rimMode} onChange={event => edit('rimMode', event.target.value)}>
@@ -408,9 +411,19 @@ function Studio({ host, snapshot }) {
                 {rimMode === 'custom' && <WareNumberField {...field('rimAngle')} id="rim-angle"
                   label="Termination angle" unit="°" min={-70} max={70} value={rimAngle} resetValue={0} />}
               </>}
-              <WareNumberField {...field('rimRadius')} id="rimRadius"
-                label="Rim roundness" unit="mm" min={0} max={10} step={0.1}
-                value={rimRadius} resetValue={0} />
+              <WareNumberField {...field('rimRoundness')} id="rimRoundness"
+                label="Rim roundness" unit="%" min={0} max={100} step={1}
+                value={rimRoundness} scrubMin={snapshot.rimRoundnessMinimum} scrubMax={snapshot.rimRoundnessLimit} resetValue={0}
+                rejectOutOfRange onInvalid={() => setNotice('Enter a rim roundness from 0 to 100%.')} />
+              {shown.rimRadius > 0 && m && <p className="control-note">
+                {rimRoundness == null
+                  ? 'Saved ' + shown.rimRadius + ' mm rim has no equivalent percentage. Enter 0–100% to replace it.'
+                  : 'Original rim position retained. Editing the rim or wall applies percentage rounding.'}
+              </p>}
+              {snapshot.rimRoundnessLimit != null && snapshot.rimRoundnessLimit < 100 &&
+                <p className="control-note">This section allows up to {snapshot.rimRoundnessLimit}% roundness.</p>}
+              {snapshot.rimRoundnessMinimum > 0 &&
+                <p className="control-note">This cut needs at least {snapshot.rimRoundnessMinimum}% roundness.</p>}
               {ordered && !m?.material.available && <p className="control-note">
                 {sharpPreview ? 'Roundness unavailable. Showing the sharp rim.' : 'Exterior measurements only'}
               </p>}

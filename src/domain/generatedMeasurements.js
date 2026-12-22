@@ -1,5 +1,7 @@
 import { analyzeOrderedContourIntersections } from '../utils/orderedContourIntersections';
 import { profileBounds } from './measurementExtrema';
+import { defaultRimLayout, levelRimClearance } from './defaultRim';
+import { OFFSET_SEGMENT_EPSILON } from '../utils/orderedContourOffset';
 
 const at = (point, x, y) => point.x === x && point.y === y;
 const agrees = (actual, expected, scale) =>
@@ -8,26 +10,34 @@ const agrees = (actual, expected, scale) =>
 // The default generator has two parallel walls, a horizontal base and floor,
 // and one inward cap above the shoulder. Strictly decreasing cap radii prove
 // simplicity on this branch. Only the base and floor meet the axis closure.
-function defaultFailure(points, bounds, { height, diameter, thickness, rimRadius }) {
-  const outer = diameter / 2, inner = outer - thickness, shoulder = height - rimRadius;
+function defaultFailure(points, bounds, dimensions) {
+  const { height, diameter, thickness } = dimensions;
+  const layout = defaultRimLayout(dimensions);
+  const outer = diameter / 2, inner = outer - thickness, shoulder = height - layout.outer;
+  const scale = Math.max(height, diameter);
   if (!(inner > 0 && inner < outer)) return 'invalid-default-bore';
   if (!(height > thickness)) return 'invalid-default-depth';
-  if (rimRadius > Math.max(0, height - thickness - 0.1)) return 'clamped-default-rim';
+  if (!layout.slope && layout.radius > levelRimClearance(height, thickness)) return 'clamped-default-rim';
   const end = points.length - 3;
   if (end < 3 || !at(points[0], 0, 0) || !at(points[1], outer, 0) ||
-      !at(points[2], outer, shoulder) || !at(points[end + 1], inner, thickness) ||
+      points[2].x !== outer || !agrees(points[2].y, shoulder, scale) || !at(points[end + 1], inner, thickness) ||
       !at(points[end + 2], 0, thickness)) return 'invalid-default-traversal';
 
   // The last trig sample can differ from the ideal inner shoulder by roundoff.
   // Never snap the material or replace its measured extent by the request.
   const last = points[end];
-  if ((end === 3) !== (rimRadius === 0) || !(last.x > 0 && last.x < outer && last.y > thickness) ||
-      !agrees(last.x, inner, outer) || !agrees(last.y, shoulder, height) ||
-      !agrees(bounds.maxY, height, height)) return 'invalid-default-cap';
+  // A tangent within one minimum segment of a quadrant is sampled only
+  // once. Its measured crest can sit just below the theoretical apex.
+  const apex = height + layout.rise;
+  const crest = agrees(bounds.maxY, apex, scale) || (layout.slope && bounds.maxY < apex &&
+    apex - bounds.maxY <= OFFSET_SEGMENT_EPSILON);
+  if ((end === 3) !== (layout.radius === 0) || !(last.x > 0 && last.x < outer && last.y > thickness) ||
+      !agrees(last.x, inner, outer) || !agrees(last.y, height - layout.inner, scale) ||
+      !crest) return 'invalid-default-cap';
   for (let i = 3; i < end; i++) {
     const { x, y } = points[i];
     if (!(x < points[i - 1].x && x > Math.max(inner, last.x) &&
-          y > Math.max(shoulder, last.y))) return 'invalid-default-cap';
+          y > (layout.slope ? Math.min(shoulder, last.y) : Math.max(shoulder, last.y)))) return 'invalid-default-cap';
   }
   return null;
 }
@@ -61,7 +71,7 @@ export function generatedMeasurements(result, dimensions) {
   }
   const evidence = bounds.minX < 0 ? { reason: 'negative-generated-radius' } :
     result.interpretation === 'default' ? { reason: defaultFailure(points, bounds, dimensions) } :
-      legacyEvidence(points, result.exterior.profile?.length, dimensions.rimRadius);
+      legacyEvidence(points, result.exterior.profile?.length, defaultRimLayout(dimensions).radius);
   const verified = evidence.reason === null;
   return { verified, generated: { ...basis, bounds, height: bounds.maxY - bounds.minY,
     diameter: 2 * bounds.maxX, verified, ...evidence } };

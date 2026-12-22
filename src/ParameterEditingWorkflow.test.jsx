@@ -4,7 +4,7 @@ import App from './App';
 import { enterNumber } from './testFixtures/numberField';
 import { installTestGrowth } from './testFixtures/installTestGrowth';
 import { getInternalCapacityMl } from './utils/vesselCapacity';
-import { getCustomProfileCapacityMl } from './utils/customProfileCapacity';
+import { getCustomProfileCapacityMl, getDimensionsForCustomProfileCapacity } from './utils/customProfileCapacity';
 import baseline from './testFixtures/step2a/parameter-baseline.json';
 import defaultProject from './testFixtures/step0/default.json';
 import editableProject from './testFixtures/step0/editable.json';
@@ -21,7 +21,7 @@ jest.mock('./components/Cylinder', () => function Preview({ display, ...props })
 });
 const labels = {
   height:'Overall height (mm)', diameter:'Overall diameter (mm)', volume:'Volume (mL)',
-  thickness:'Thickness (mm)', rimRadius:'Rim roundness (mm)', fillLevel:'Fill level (%)'
+  thickness:'Thickness (mm)', rimRadius:'Rim roundness (%)', fillLevel:'Fill level (%)'
 };
 const fixtures={default:defaultProject,editable:editableProject,legacy:legacyProject};
 beforeEach(()=>jest.spyOn(console,'log').mockImplementation(()=>{}));
@@ -30,26 +30,30 @@ afterEach(()=>{delete window.showSaveFilePicker;delete window.showOpenFilePicker
 function checkDefault(i, parameter, value) {
   const read = key => Number(screen.getByRole('spinbutton', { name: labels[key] }).value);
   const h = read('height'), d = read('diameter');
-  expect(read('volume')).toBeCloseTo(getInternalCapacityMl(h, d, read('thickness'), read('rimRadius')) *
+  expect(read('volume')).toBeCloseTo(getInternalCapacityMl(h, d, read('thickness'), read('thickness') * read('rimRadius') / 200) *
     read('fillLevel') / 100, 3);
   const held = { 0: ['diameter', 80], 2: ['height', 120] }[i];
   const checks = [...(held ? [held] : []), ...(labels[parameter] ? [[parameter, value]] : [])];
   checks.forEach(([key, expected]) => expect(read(key)).toBe(expected));
 }
 
-// Preserve the Step 2A fixture. Only locked custom heights and the relock
-// change under the new contract. Unlocked sizing still has its old results.
+// Keep Step 2A inputs intact. The numeric entry "4" now means 4%.
+// Check the changed custom sizes with the independent legacy integral.
 function customExpectations({ fixture, expected }) {
   const { profile, dimensions } = fixtures[fixture];
   const scaled = (from, change) => {
     const { height, thickness, rimRadius, fillLevel } = change;
     const diameter = from.diameter * (height / from.height);
-    const volume = getCustomProfileCapacityMl(profile.data, height, diameter, thickness, rimRadius) * fillLevel / 100;
+    const volume = getCustomProfileCapacityMl(profile.data, height, diameter, thickness, thickness * rimRadius / 200) * fillLevel / 100;
     return { ...change, diameter, volume };
   };
   const first = scaled(dimensions, expected[0]);
-  return [first, { ...first, preserveProfileProportions: false }, ...expected.slice(2, 7),
-    { ...expected[6], preserveProfileProportions: true }, scaled(expected[6], expected[8])];
+  const resize = (from, d) => ({ ...d, ...getDimensionsForCustomProfileCapacity(
+    d.volume * 100 / d.fillLevel, profile.data, from.height, from.diameter, d.thickness, d.thickness * d.rimRadius / 200
+  ) });
+  const rounded = resize(expected[4], expected[5]), filled = resize(rounded, expected[6]);
+  return [first, { ...first, preserveProfileProportions: false }, ...expected.slice(2, 5), rounded, filled,
+    { ...filled, preserveProfileProportions: true }, scaled(filled, expected[8])];
 }
 
 test.each(Object.keys(fixtures))('%s mixed edits preserve the correct parameter contract and save inactive designs unchanged',async name=>{

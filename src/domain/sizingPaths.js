@@ -65,7 +65,7 @@ export function findSize(geometry, c, evaluate) {
   }
   // Only the remaining free dimension may compensate for a hard Volume.
   const m = geometry.physicalMeasurements;
-  if (m.diagnostics.engine && m.construction.rimRadius > 0) {
+  if (m.diagnostics.engine && (m.construction.rimRoundness ?? m.construction.rimRadius) > 0) {
     // Trimming can move the controlling extremum as the aspect changes.
     // The previous allowance seeds each trial, never certifies its size.
     const free = axis === 'height' ? 'diameter' : 'height';

@@ -5,7 +5,7 @@ export const unitsPerPixelByParameter = {
   height: 1,
   diameter: 1,
   wallThickness: 0.1,
-  rimRadius: 0.1,
+  rimRoundness: 0.5,
   rimAngle: 1,
   targetUsableVolume: 10,
   fillPercentage: 2

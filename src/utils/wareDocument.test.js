@@ -7,6 +7,26 @@ import { sampleEditorProfile } from './editableProfile';
 const copy = x => JSON.parse(JSON.stringify(x));
 const design = doc => doc.designs[doc.placements[0].designId];
 
+test('Ware v3 stores exact percentage intent with no derived radius and protects older codecs', () => {
+  const prior = readProject(defaultProject).document;
+  const rimRoundness = 31.456789123;
+  const saved = updateDocument(prior, { ...documentToState(prior), rimRoundness });
+  expect(saved.version).toBe(3);
+  expect(design(saved).dimensions).not.toHaveProperty('rimRadius');
+  const reopened = readProject(copy(saved));
+  expect(reopened.rimRoundness).toBe(rimRoundness);
+  expect(reopened).not.toHaveProperty('rimRadius');
+  expect(updateDocument(saved, reopened)).toEqual(saved);
+  expect(design(prior).dimensions.rimRadius).toBe(0);
+  for (const version of [1, 2]) expect(() => readProject({ ...saved, version })).toThrow('Ware v3');
+  for (const patch of [{ rimRadius: 0 }, { rimRoundness: -1 }, { rimRoundness: 100.01 },
+    { rimRoundness: '50' }, { rimRoundness: null }]) {
+    const bad = copy(saved);
+    Object.assign(design(bad).dimensions, patch);
+    expect(() => readProject(bad)).toThrow('rim roundness');
+  }
+});
+
 test.each([defaultProject, editableProject, legacyProject])('$name migrates without changing dimensions, outline or handles', project => {
   const expected = deserializeProject(project), loaded = readProject(project);
   expect(loaded.requiresSaveAs).toBe(true);
@@ -65,7 +85,7 @@ test('multiple designs and placements survive editing the active design', () => 
 });
 
 test.each([
-  ['future version', d => { d.version=3; }],
+  ['future version', d => { d.version=4; }],
   ['unknown field', d => { d.mesh={}; }],
   ['units', d => { d.units.length='in'; }],
   ['negative height', d => { design(d).dimensions.height=-1; }],

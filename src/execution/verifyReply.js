@@ -33,9 +33,19 @@ function consistentMeasurements(t, m, d) {
       !same(m.units, t.policy.units) || !same(m.options, t.geometryOptions) ||
       !extent(m.exterior, m.material.standingY) || !extent(m.material, m.material.standingY)) return false;
   const { height, diameter, thickness, rimRadius, fillLevel } = d;
-  if (!same(m.construction, { height, diameter, thickness, rimRadius,
+  if (!same(m.construction, { height, diameter, thickness,
+    ...('rimRoundness' in d ? { rimRoundness: d.rimRoundness } : { rimRadius }),
     ...('rimMode' in d && { rimMode: d.rimMode }), ...('rimAngle' in d && { rimAngle: d.rimAngle }) })) return false;
   const { spill, opening, material, exterior, capacity: c, diagnostics } = m;
+  const { fullRadiusMm, radiusMm } = m.rim ?? {};
+  if (!finite(radiusMm) || radiusMm < 0 ||
+      (fullRadiusMm !== null && (!positive(fullRadiusMm) || fullRadiusMm > thickness))) return false;
+  if (t.interpretation !== 'complete-exterior' && fullRadiusMm !== thickness / 2) return false;
+  if (material.available || t.interpretation !== 'complete-exterior') {
+    if (d.rimRoundness > 0 && fullRadiusMm == null) return false;
+    const expected = rimRadius ?? fullRadiusMm * (d.rimRoundness / 100);
+    if (radiusMm !== expected) return false;
+  }
   if (t.interpretation === 'complete-exterior') {
     if (m.generated !== null || !exterior.available || !m.source || diagnostics.exterior !== 'valid' ||
         material.available !== (diagnostics.material === 'supported') ||
@@ -102,10 +112,12 @@ function verifiedPatch({ ticket: t, design, reference }, result) {
       !same(t.intent.proposedSize, { height: d.height, diameter: d.diameter })) return false;
 
   const fixed = { ...base, dimensions: { ...base.dimensions } };
-  for (const key of ['thickness', 'rimRadius', 'fillLevel', 'rimMode', 'rimAngle']) {
+  for (const key of ['thickness', 'rimRadius', 'rimRoundness', 'fillLevel', 'rimMode', 'rimAngle']) {
     if (request && key in request) fixed.dimensions[key] = request[key];
   }
-  if (d.rimMode !== fixed.dimensions.rimMode || d.rimAngle !== fixed.dimensions.rimAngle) return false;
+  if (request && 'rimRoundness' in request) delete fixed.dimensions.rimRadius;
+  if (d.rimMode !== fixed.dimensions.rimMode || d.rimAngle !== fixed.dimensions.rimAngle ||
+      d.rimRoundness !== fixed.dimensions.rimRoundness || d.rimRadius !== fixed.dimensions.rimRadius) return false;
   const solving = request && (request.preserveProfileProportions === true ||
     ['height', 'diameter', 'workingMl', 'brimMl'].some(key => key in request));
   if (solving && (!positive(result.base?.material?.height) || !positive(result.base.material.diameter) ||
@@ -128,6 +140,9 @@ export function verifiedResult(job, result) {
   if (!record(result) || !Number.isSafeInteger(result.evaluations) || result.evaluations < 0 ||
       result.evaluations > job.ticket.maxEvaluations || !record(result.constraints) ||
       !record(result.residuals) || !record(result.stats)) return false;
+  const limit = result.rimRoundnessLimit;
+  if (limit != null && (!finite(limit) || limit < 0 || limit > 100 || !result.ok ||
+      job.ticket.interpretation === 'legacy-custom')) return false;
   const { derivations, cacheHits, preparations, prepareMs } = result.stats;
   if (![derivations, cacheHits, preparations].every(n => Number.isSafeInteger(n) && n >= 0) ||
       !finite(prepareMs) || prepareMs < 0 || derivations + cacheHits !== result.evaluations) return false;
