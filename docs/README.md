@@ -10,6 +10,7 @@ Read only documents relevant to the active task.
 | Document | Purpose and status |
 |---|---|
 | [Stage 2 roadmap](../WARE_STAGE_2.md) | Shared product/engineering direction, technical ownership decisions, build order and accumulated milestone notes. Future scope is not blanket authorization. |
+| [3c profile drawing and precision tools](STAGE_3C_PROFILE_DRAWING.md) | Owner-accepted checkpoint. Tools, shortcuts, live construction grid, guide and handle persistence, library decisions and Chrome results. |
 | [3b.3 dimensional locks and Volume reliability](STAGE_2C2B3B3_DIMENSIONAL_LOCKS.md) | Owner-accepted checkpoint. Finished dimensions, live profile compensation, per-design locks, Volume recovery and Chrome comparison. |
 | [3b.2.1 percentage rim roundness](STAGE_2C2B3B21_RIM_INTERACTION.md) | Accepted checkpoint. Startup controls, Custom angle and rim position, verified scrub limits, Volume compensation and Ware v3 compatibility. |
 | [2C.2b.3b.2 numerical controls and current proportions](STAGE_2C2B3B2_NUMERICAL_CONTROLS.md) | Accepted checkpoint. Inspector scrubbing, precise entry, cancellation, #005 adjusted proportions, browser checks and timing comparison. |

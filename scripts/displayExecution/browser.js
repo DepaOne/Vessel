@@ -3,6 +3,7 @@ import { growthDesign } from '../../src/testFixtures/ordered/growthProfiles';
 import { volumeBranchVessel } from '../../src/testFixtures/ordered/integrationProfiles';
 import { equalSnapshot } from '../../src/domain/geometryOwnership';
 import { cafeCheck, drawingCheck, handleCheck, lockedCheck } from './editor';
+import { drawingToolsCheck } from './drawingTools';
 import {
   mount, open, save, project, button, check, number, scrub, setControl, select, view, ready, send, waitFor
 } from './studio';
@@ -681,9 +682,9 @@ async function run() {
     await volumeRecovery();
     if (window.location.hash !== '#smoke') {
       await repairs();
-      for (const [name, exercise] of Object.entries({ drawingCheck, handleCheck, lockedCheck, cafeCheck })) {
+      for (const [name, exercise] of Object.entries({ drawingCheck, handleCheck, lockedCheck, cafeCheck, drawingToolsCheck })) {
         step = name;
-        report.steps.push({ id: name, ...await exercise({ roundTrip, state, toggleAxis }) });
+        report.steps.push({ id: name, ...await exercise({ roundTrip, state, toggleAxis, physical: () => report.physical }) });
       }
     }
   } catch (error) {

@@ -1,4 +1,5 @@
 import { equalSnapshot } from '../domain/geometryOwnership';
+import { validConstruction } from '../domain/profileConstruction';
 import { ownDesign, patchedDesign } from './protocol';
 
 // The live model is always the freely edited source. A compensation preview
@@ -58,10 +59,19 @@ export function createDraft(start, { active, changed, requestApply, cancel, flus
     model: () => model, sequence: () => sequence, preview: () => preview, present, remember,
     controls: Object.freeze({
       change, flush: () => active() && flush(), undo: () => move(past, future), redo: () => move(future, past),
-      apply(accepted) {
+      apply(accepted, construction) {
         if (!active() || (accepted !== undefined &&
             (accepted !== preview || preview?.freshness !== 'current'))) return false;
-        return requestApply(accepted);
+        if (construction !== undefined && !validConstruction(construction)) return false;
+        // Grid edits don't publish physical revisions. Attach them only once
+        // the host accepts the final request, in the same transaction.
+        const referencesOnly = construction !== undefined && equalSnapshot(model, start);
+        return requestApply(accepted, () => {
+          if (construction !== undefined) model = patchedDesign(model, {
+            preferences: { ...model.preferences, construction }
+          });
+          return model;
+        }, referencesOnly);
       },
       cancel: () => active() && cancel()
     })

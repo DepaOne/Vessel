@@ -38,8 +38,10 @@ export function createEditorModel(profile, savedModel, height, diameter, mirror 
       const points = sampleExteriorEditor(savedModel.anchors);
       if (!points) throw new Error('Invalid complete exterior editor');
       const b = exteriorBounds(points);
-      const minEditorY = points[0].y + savedModel.anchors[0].y - b.height;
-      const transform = p => ({ x:p.x*diameter/b.diameter, y:(p.y-minEditorY)*height/b.height });
+      const standing = points[0].y + savedModel.anchors[0].y;
+      const minEditorY = standing - b.height;
+      const elevation = (savedModel.datum ?? standing) - standing;
+      const transform = p => ({ x:p.x*diameter/b.diameter, y:(p.y-minEditorY)*height/b.height - elevation });
       return { ...savedModel, sectionKind, anchors:savedModel.anchors.map(a=>({...a,...transform(a),...(a.c1?{c1:transform(a.c1)}:{}),...(a.c2?{c2:transform(a.c2)}:{})})) };
     }
     const b=exteriorBounds(profile);
@@ -51,7 +53,7 @@ export function createEditorModel(profile, savedModel, height, diameter, mirror 
     const bounds = getProfileBounds(points);
     if (bounds.width > 0 && bounds.height > 0) {
       const transform = p => ({ x: (p.x - bounds.minX) * diameter / (2 * bounds.width), y: (p.y - bounds.minY) * height / bounds.height });
-      return { ...model, anchors: model.anchors.map(a => ({ ...(a.id ? { id: a.id } : {}), ...transform(a), ...(a.c1 ? { c1: transform(a.c1) } : {}), ...(a.c2 ? { c2: transform(a.c2) } : {}) })) };
+      return { ...model, anchors: model.anchors.map(a => ({ ...a, ...transform(a), ...(a.c1 ? { c1: transform(a.c1) } : {}), ...(a.c2 ? { c2: transform(a.c2) } : {}) })) };
     }
   }
   const bounds = getProfileBounds(profile);

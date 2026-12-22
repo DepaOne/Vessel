@@ -177,7 +177,9 @@ async function base(thickness) {
   const node = find('.editor-canvas .anchor');
   const y = +node.getAttribute('cy');
   for (const z of [.1, -.1, .5, -.5, 1, -1, 6, -6]) {
-    move(node, 'mousedown', 0, y);
+    // Press the actual point on each pass. The editor retains the pointer's
+    // offset from the selected anchor, including after a direction reversal.
+    move(node, 'mousedown', 0, +node.getAttribute('cy'));
     await frame();
     move(window, 'mousemove', 0, y - z);
     move(window, 'mouseup', 0, y - z);

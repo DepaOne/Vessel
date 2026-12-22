@@ -1,0 +1,166 @@
+.construction-controls {
+  flex-shrink: 0;
+}
+
+.construction-panel {
+  position: fixed;
+  z-index: 10;
+  width: min(290px, calc(100vw - 12px));
+  box-sizing: border-box;
+  overflow-y: auto;
+  padding: 12px 14px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  background: var(--panel-bg);
+  border: 1px solid var(--panel-border);
+  box-shadow: 0 5px 14px #0001;
+}
+
+.construction-panel p {
+  margin: 6px 0 0;
+  font-size: 11px;
+  line-height: 1.4;
+  color: color-mix(in srgb, var(--text) 78%, var(--panel-bg));
+}
+
+.construction-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.construction-panel fieldset,
+.construction-panel p + .construction-heading {
+  margin: 12px 0 0;
+  border: 0;
+  border-top: 1px solid var(--panel-border);
+  padding: 8px 0 0;
+}
+
+.construction-panel legend {
+  padding: 0 8px 0 0;
+}
+
+.construction-panel label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 26px;
+  cursor: pointer;
+}
+
+.construction-panel input[type="checkbox"] {
+  margin: 0;
+  accent-color: var(--text);
+}
+
+.construction-fields,
+.construction-snaps {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 10px;
+}
+
+.construction-fields {
+  align-items: end;
+  row-gap: 8px;
+  margin-top: 8px;
+}
+
+.construction-fields label {
+  display: grid;
+  gap: 3px;
+  cursor: default;
+  user-select: none;
+}
+
+.construction-fields input {
+  background: var(--input-bg);
+  border: 1px solid var(--input-border);
+  color: inherit;
+  font: inherit;
+  min-width: 0;
+  padding: 6px;
+  cursor: ew-resize;
+  touch-action: pan-y;
+}
+
+.construction-fields input:focus {
+  border-color: var(--text);
+  cursor: text;
+}
+
+.construction-fields input[data-adjusting] {
+  background: color-mix(in srgb, var(--text) 12%, var(--panel-bg));
+  caret-color: transparent;
+  cursor: ew-resize;
+}
+
+.profile-editor .construction-fields button {
+  white-space: normal;
+}
+
+.construction-layer {
+  pointer-events: none;
+  fill: none;
+  stroke: var(--drawing-ink);
+  stroke-width: var(--drawing-reference-weight);
+}
+
+.construction-layer :is(line, rect, path, circle) {
+  vector-effect: non-scaling-stroke;
+}
+
+.construction-grid rect { opacity: var(--grid-border-opacity); }
+.construction-grid .grid-major { stroke-width: var(--grid-major-weight); opacity: var(--grid-major-opacity); }
+.construction-grid .grid-minor { stroke-width: var(--grid-minor-weight); opacity: var(--grid-minor-opacity); }
+.construction-axis { opacity: var(--drawing-axis-opacity); stroke-dasharray: var(--drawing-axis-dash); }
+.construction-baseline { opacity: var(--drawing-baseline-opacity); }
+.construction-guide { stroke: var(--drawing-guide); }
+.construction-hit {
+  stroke: transparent;
+  stroke-width: 10;
+  pointer-events: stroke;
+}
+
+.construction-alignment {
+  stroke: var(--drawing-alignment);
+  stroke-width: var(--drawing-feedback-weight);
+}
+
+.construction-alignment line {
+  stroke-dasharray: var(--drawing-alignment-dash);
+}
+
+.construction-alignment text {
+  fill: var(--drawing-alignment);
+  paint-order: stroke;
+  stroke: var(--drawing-paper);
+  stroke-width: var(--drawing-label-halo);
+  vector-effect: non-scaling-stroke;
+}
+
+.construction-rulers {
+  pointer-events: none;
+  user-select: none;
+  font-size: 9.5px;
+  font-variant-numeric: tabular-nums;
+  fill: var(--text);
+}
+
+.construction-rulers rect {
+  fill: var(--panel-bg);
+  stroke: var(--panel-border);
+}
+
+.construction-rulers path {
+  fill: none;
+  stroke: var(--text);
+  opacity: .52;
+}
+
+.construction-rulers [data-guide-axis] { pointer-events: all; }
+.editor-canvas [data-guide-axis="x"] { cursor: ew-resize; }
+.editor-canvas [data-guide-axis="y"] { cursor: ns-resize; }
+.editor-canvas:is(.tool-hand, .tool-zoom) [data-guide-axis],
+.editor-canvas:is(.tool-pen, .tool-insert) .construction-hit { cursor: inherit; }

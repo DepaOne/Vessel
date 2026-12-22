@@ -134,40 +134,99 @@
     width: 100%;
     display: block;
     background-color: var(--app-bg);
-    background-image:
-        linear-gradient(to right, var(--input-border) .5px, transparent .5px),
-        linear-gradient(to bottom, var(--input-border) .5px, transparent .5px);
-    background-size: 25px 25px;
+    user-select: none;
 }
 
-.tool-draw, .tool-insert { cursor: crosshair; }
-.tool-pan { cursor: grab; }
-.tool-pan:active { cursor: grabbing; }
+.drawing-tools button {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 5px 7px;
+}
+.drawing-tools button span { display: none; }
+.drawing-tools button::after {
+    content: attr(data-key);
+    font-size: 10px;
+    opacity: .8;
+}
+.editor-context {
+    display: flex;
+    flex: 1 0 100%;
+    min-width: 0;
+    box-sizing: border-box;
+    height: 39px;
+    overflow-x: auto;
+    align-items: center;
+    gap: 12px;
+    border-top: 1px solid var(--panel-border);
+    padding-top: 6px;
+    scrollbar-width: thin;
+    white-space: nowrap;
+}
+.editor-context button { padding: 5px 8px; }
+.drawing-datum { font-size: 11px; opacity: .75; }
+.editor-hint div { opacity: .72; margin-top: 4px; }
 
-.path-preview {
-    stroke: var(--text);
-    stroke-width: 1.5;
+.tool-pen, .tool-insert, .tool-anchor { cursor: crosshair; }
+.tool-hand, .tool-hand * { cursor: grab; }
+.tool-hand:active, .tool-hand:active * { cursor: grabbing; }
+.tool-zoom, .tool-zoom * { cursor: zoom-in; }
+.tool-direct.over-segment { cursor: grab; }
+.tool-object .path-preview { cursor: move; }
+.editor-canvas.over-control:not(.tool-hand, .tool-zoom) { cursor: move; }
+
+.editor-canvas :is(.path-preview, .drawing-feedback > *, .handle-line, .anchor, .handle, .control-hover) {
+    vector-effect: non-scaling-stroke;
+}
+
+.editor-canvas .path-preview {
+    stroke: var(--drawing-ink);
+    stroke-width: var(--drawing-profile-weight);
     fill: none;
-    vector-effect: non-scaling-stroke;
 }
 
-.handle-line, .guide-line {
-    stroke: var(--panel-border);
-    stroke-width: 1;
-    vector-effect: non-scaling-stroke;
+.profile-mirror { opacity: var(--drawing-mirror-opacity); }
+.drawing-feedback > * {
+    stroke: var(--drawing-accent);
+    stroke-width: var(--drawing-feedback-weight);
+    fill: var(--drawing-paper);
 }
 
-.guide-line { stroke-dasharray: 4 4; }
+.drawing-feedback line { stroke-dasharray: var(--drawing-pen-dash); }
+.drawing-feedback rect { fill: var(--drawing-accent); fill-opacity: var(--drawing-marquee-opacity); }
+.drawing-feedback .active-edge, .editor-canvas .profile-selected {
+    stroke: var(--drawing-accent);
+    stroke-width: var(--drawing-selection-weight);
+    fill: none;
+}
 
-.handle, .anchor {
-    fill: var(--panel-bg);
-    stroke: var(--text);
-    stroke-width: 1;
-    vector-effect: non-scaling-stroke;
+.editor-canvas .handle-line {
+    stroke: var(--drawing-accent);
+    stroke-width: var(--drawing-tangent-weight);
+    opacity: var(--drawing-tangent-opacity);
+    pointer-events: none;
+}
+
+.editor-canvas :is(.handle, .anchor, .control-hover) {
+    fill: var(--drawing-paper);
+    stroke: var(--drawing-accent);
+    stroke-width: var(--drawing-control-weight);
     cursor: move;
 }
 
-.anchor.selected { fill: var(--text); }
+.editor-canvas .anchor { stroke: var(--drawing-ink); }
+.editor-canvas :is(.anchor, rect.control-hover) { shape-rendering: crispEdges; }
+.editor-canvas .control-hover { pointer-events: none; }
+.editor-canvas :is(.anchor:hover, .handle:hover, .control-hover) {
+    fill: var(--drawing-hover);
+    stroke: var(--drawing-accent);
+}
+.editor-canvas :is(.anchor, .handle, .control-hover).selected {
+    fill: var(--drawing-accent);
+    stroke: var(--drawing-accent);
+}
+.editor-canvas :is(.selected:hover, .control-hover.selected) { stroke: var(--drawing-ink); }
+.editor-canvas:is(.tool-zoom, .tool-hand) :is(.anchor, .handle, .path-preview) { cursor: inherit; }
 
 .profile-editor-split {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
@@ -259,6 +318,10 @@
     .profile-live-preview > * { border-left: 0; }
     .editor-chrome { gap: 4px; padding: 6px; }
     .editor-actions { gap: 4px; }
+    .profile-editor .toolbar { flex-basis: 100%; }
+    .editor-actions { margin-left: auto; }
+    .editor-options { left: 0; right: auto; }
+    .drawing-heading .drawing-datum { text-align: right; }
 }
 
 /* Validation must not resize the drawing or WebGL viewport during a drag. */

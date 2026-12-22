@@ -54,7 +54,7 @@ export function createAcceptedSession({ design, document, lockedWorkingMl = null
     history = restored.history;
     epoch++;
     publish(ownDesign(restored.design), anchors.get(entry)[undo ? 'before' : 'after']);
-    return true;
+    return restored.label;
   }
 
   // This isolated path takes a snapshot only. File handles and writes stay

@@ -1,0 +1,29 @@
+/* Drawing colours and line weights, in screen pixels at any magnification. */
+.editor-canvas {
+    --drawing-accent: color-mix(in srgb, #2377c1 85%, var(--text));
+    --drawing-hover: color-mix(in srgb, var(--drawing-accent) 24%, var(--app-bg));
+    --drawing-ink: var(--text);
+    --drawing-paper: var(--app-bg);
+    --drawing-profile-weight: 1.25;
+    --drawing-mirror-opacity: .5;
+    --drawing-selection-weight: 1.5;
+    --drawing-control-weight: 1;
+    --drawing-tangent-weight: .85;
+    --drawing-tangent-opacity: .83;
+    --drawing-feedback-weight: 1;
+    --drawing-marquee-opacity: .08;
+    --drawing-pen-dash: 4 4;
+    --grid-minor-weight: .65;
+    --grid-major-weight: .8;
+    --grid-minor-opacity: .085;
+    --grid-major-opacity: .145;
+    --grid-border-opacity: .28;
+    --drawing-reference-weight: .9;
+    --drawing-axis-dash: 6 4;
+    --drawing-axis-opacity: .58;
+    --drawing-baseline-opacity: .46;
+    --drawing-guide: color-mix(in srgb, #139cbc 74%, var(--drawing-paper));
+    --drawing-alignment: color-mix(in srgb, #c13982 84%, var(--drawing-ink));
+    --drawing-alignment-dash: 3 3;
+    --drawing-label-halo: 3;
+}

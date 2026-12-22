@@ -1,0 +1,19 @@
+.profile-precision {
+    display: flex;
+    align-items: center;
+    flex: none;
+    gap: 8px;
+    white-space: nowrap;
+}
+
+.profile-precision .ware-number {
+    --number-unit-width: 21px;
+    --number-gap: 4px;
+    grid-template-columns: max-content 94px;
+    margin: 0;
+    font-size: 11px;
+}
+
+.profile-precision .ware-number-box input:focus-visible {
+    outline: none;
+}

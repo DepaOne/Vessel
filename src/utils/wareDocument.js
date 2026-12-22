@@ -4,10 +4,14 @@ import { deserializeProject, serializeProject } from './saveLoad';
 import { sampleEditorProfile, validateEditorModel } from './editableProfile';
 import { MAX_PROFILE_SOURCE_POINTS } from './profileLimits';
 import { profilesAgree, getDesignProfilePoints } from '../domain/designProfile';
+import { validConstruction } from '../domain/profileConstruction';
 export { profilesAgree } from '../domain/designProfile';
 
 export const WARE_TYPE = 'ware-project';
-export const WARE_VERSION = 3;
+export const WARE_VERSION = 4;
+const usesDrawingTools = design => design.preferences?.construction !== undefined ||
+  design.profile?.editor?.datum !== undefined ||
+  design.profile?.editor?.anchors.some(anchor => anchor.behavior !== undefined);
 const ORIGINAL_VERSION = 1;
 const rimKeys = ['rimMode', 'rimAngle'];
 const hasTermination = dimensions => rimKeys.some(key => key in dimensions);
@@ -15,9 +19,12 @@ const hasTermination = dimensions => rimKeys.some(key => key in dimensions);
 // Preserve the original codec until a design uses a newer feature.
 // Other designs can keep their original radius and source records.
 export function versionDocument(doc) {
+  if (doc.version === WARE_VERSION) return doc;
   let version = doc.version;
-  for (const { dimensions, dimensionLocks } of Object.values(doc.designs)) {
-    if ('rimRoundness' in dimensions || dimensionLocks) version = WARE_VERSION;
+  for (const design of Object.values(doc.designs)) {
+    const { dimensions, dimensionLocks } = design;
+    if (usesDrawingTools(design)) version = WARE_VERSION;
+    else if ('rimRoundness' in dimensions || dimensionLocks) version = Math.max(version, 3);
     else if (hasTermination(dimensions)) version = Math.max(version, 2);
   }
   return version === doc.version ? doc : { ...doc, version };
@@ -88,10 +95,15 @@ export function validateSource(s) {
   if (s.kind === 'sampled') s.points.forEach(p => keys(p,['x','y']));
   if (s.kind === 'bezier') {
     if (!validateEditorModel(s.editor) || !sampleEditorProfile(s.editor.anchors, s.sectionKind)) fail('Bezier profile');
-    keys(s.editor, ['anchors','mirror','lockRight','segments','sectionKind']);
+    keys(s.editor, ['anchors','mirror','lockRight','segments','sectionKind','datum']);
+    if ('datum' in s.editor && (!s.sectionKind || !Number.isFinite(s.editor.datum))) fail('drawing datum');
     if (s.editor.sectionKind !== s.sectionKind) fail('editor interpretation');
     if (typeof s.editor.mirror !== 'boolean' || typeof s.editor.lockRight !== 'boolean') fail('editor preferences');
-    s.editor.anchors.forEach(a => { keys(a,['id','x','y','c1','c2']); for (const h of ['c1','c2']) if(a[h]) keys(a[h],['x','y']); });
+    s.editor.anchors.forEach(a => {
+      keys(a,['id','x','y','c1','c2','behavior']);
+      if ('behavior' in a && !['corner','smooth','symmetrical'].includes(a.behavior)) fail('anchor behavior');
+      for (const h of ['c1','c2']) if(a[h]) keys(a[h],['x','y']);
+    });
     const ids = s.editor.anchors.map(a => a.id);
     if (!ids.every(identifier) || new Set(ids).size !== ids.length) fail('anchor identity');
     if (!Array.isArray(s.editor.segments) || s.editor.segments.length !== ids.length-1 ||
@@ -105,7 +117,7 @@ export function validateSource(s) {
   }
 }
 export function validateDocument(doc) {
-  if (!object(doc) || doc.type !== WARE_TYPE || ![ORIGINAL_VERSION, 2, WARE_VERSION].includes(doc.version)) fail('unsupported format or version');
+  if (!object(doc) || doc.type !== WARE_TYPE || ![ORIGINAL_VERSION, 2, 3, WARE_VERSION].includes(doc.version)) fail('unsupported format or version');
   keys(doc,['type','version','id','name','units','designs','placements','workspace','migration']);
   keys(doc.units,['length','volume']);
   if (doc.migration !== undefined) { keys(doc.migration,['type','version']); if (doc.migration.type !== 'vessel-project' || !Number.isInteger(doc.migration.version) || doc.migration.version < 1 || doc.migration.version > 6) fail('migration provenance'); }
@@ -118,9 +130,11 @@ export function validateDocument(doc) {
         (doc.version < 3 || (d.profile?.kind !== 'default' && d.profile?.sectionKind !== 'complete-exterior')))) {
       fail('dimension locks');
     }
-    keys(d.preferences,['mirror','lockRight','preserveProfileProportions']);
+    keys(d.preferences,['mirror','lockRight','preserveProfileProportions','construction']);
+    if ('construction' in d.preferences && !validConstruction(d.preferences.construction)) fail('construction references');
     keys(d.material,['opacity','metalness','roughness','flatShading']);
     validateParameters(d.dimensions); validateSource(d.profile);
+    if (doc.version < 4 && usesDrawingTools(d)) fail('drawing tools require Ware v4');
     if (doc.version < 3 && 'rimRoundness' in d.dimensions) fail('rim roundness requires Ware v3');
     if (doc.version === ORIGINAL_VERSION && hasTermination(d.dimensions)) fail('rim termination requires Ware v2');
     if (d.profile.legacySamples && d.profile.conflict !== !profilesAgree(d.profile.legacySamples, d.profile.editor, d.dimensions.height, d.dimensions.diameter)) fail('inconsistent conflict diagnostic');
@@ -162,9 +176,11 @@ function stateFromValidatedDocument(document) {
     state.rimRoundness = d.dimensions.rimRoundness;
   }
   return { ...state, ...terminationFields(d.dimensions), ...(d.dimensionLocks && { dimensionLocks: clone(d.dimensionLocks) }),
+    ...(d.preferences.construction && { construction: clone(d.preferences.construction) }),
     sectionKind:s.sectionKind, document };
 }
-const editorCoordinates = editor => editor && ({ mirror:editor.mirror, lockRight:editor.lockRight, anchors:editor.anchors.map(({id, ...point}) => point) });
+const editorCoordinates = editor => editor && ({ mirror:editor.mirror, lockRight:editor.lockRight,
+  datum: editor.datum, anchors:editor.anchors.map(({id, ...point}) => point) });
 
 export function updateDocument(previous, state) {
   const doc = previous ? clone(previous) : { type:WARE_TYPE,version:ORIGINAL_VERSION,id:id(),name:'Untitled vessel',units:{length:'mm',volume:'mL'},designs:{},placements:[],workspace:{} };
@@ -185,7 +201,9 @@ export function updateDocument(previous, state) {
   }
   if (source.legacySamples) source.conflict = !profilesAgree(source.legacySamples, source.editor, state.height, state.diameter);
   doc.designs[designId] = { ...doc.designs[designId], id:designId, profile:source, dimensions:persisted.dimensions,
-    material:persisted.material, preferences:{mirror:state.mirror,lockRight:state.lockRight,preserveProfileProportions:state.preserveProfileProportions} };
+    material:persisted.material, preferences:{...doc.designs[designId]?.preferences,
+      ...(state.construction && { construction: clone(state.construction) }),
+      mirror:state.mirror,lockRight:state.lockRight,preserveProfileProportions:state.preserveProfileProportions} };
   if ('dimensionLocks' in state) {
     if (state.dimensionLocks === undefined) delete doc.designs[designId].dimensionLocks;
     else doc.designs[designId].dimensionLocks = clone(state.dimensionLocks);

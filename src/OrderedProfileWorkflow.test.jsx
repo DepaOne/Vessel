@@ -29,6 +29,39 @@ function fixture(points=validProfiles.recessed) {
   const state={...readProject(defaultProject),customProfile:points,editableProfile:editor,sectionKind:kind,height:59,diameter:92,thickness:2,rimRadius:0};
   return updateDocument(null,state);
 }
+test('a new grid stays at startup size, an older file starts at its first drawing size, and Open resets both', async () => {
+  const disk = readProject(defaultProject).document;
+  const design = disk.designs[disk.placements[0].designId];
+  const click = name => fireEvent.click(screen.getByRole('button', { name }));
+  const resize = height => {
+    const field = screen.getByRole('spinbutton', { name: 'Overall height (mm)' });
+    fireEvent.change(field, { target: { value: String(height) } });
+    fireEvent.keyDown(field, { key: 'Enter' });
+    expect(preview().height).toBeCloseTo(height, 4);
+  };
+  let index = 0;
+  window.showOpenFilePicker = async () => [{ getFile: async () =>
+    ({ name: 'drawing' + ++index + '.json', text: async () => JSON.stringify(disk) }) }];
+  function checkGrid(height) {
+    click('Edit profile');
+    click('Grid & snap');
+    expect(+screen.getByLabelText('Height (mm)').value).toBeCloseTo(height, 8);
+    click('Cancel');
+  }
+  render(<App />);
+  resize(101);
+  checkGrid(105.11);
+  click('Open…');
+  await screen.findByText('Opened drawing1.json');
+  resize(93);
+  checkGrid(93);
+  resize(107);
+  checkGrid(93);
+  click('Open…');
+  await screen.findByText('Opened drawing2.json');
+  checkGrid(design.dimensions.height);
+});
+
 test('recess edit/Apply is atomic, Cancel isolated, undo/redo exact, file/editor round trips preserve geometry',async()=>{
   let disk=fixture();const id=disk.placements[0].designId;
   disk.designs.other={...disk.designs[id],id:'other'};

@@ -12,6 +12,7 @@ import ProjectFiles from './components/ProjectFiles';
 import { createEditHost } from './execution/editHost';
 import { createWorkerTransport } from './execution/workerTransport';
 import { getDesignProfilePoints } from './domain/designProfile';
+import { createConstruction } from './domain/profileConstruction';
 import { roundnessPercent } from './domain/rimRoundness';
 import { canUndoDesign, canRedoDesign } from './domain/designHistory';
 import { updateDocument, validateDocument } from './utils/wareDocument';
@@ -21,8 +22,10 @@ import { getDiameterForProfileHeight } from './utils/profileDimensions';
 const windowSize = () => ({ width: window.innerWidth, height: window.innerHeight });
 function newProject() {
   // Existing startup vessel. Stored dimensions are inputs, never a resize on Open.
+  const height = 105.11, diameter = 118.57;
   return updateDocument(null, {
-    height: 105.11, diameter: 118.57, thickness: 1, volume: 1000, fillLevel: 90, rimRoundness: 0,
+    height, diameter, thickness: 1, volume: 1000, fillLevel: 90, rimRoundness: 0,
+    construction: { ...createConstruction(), width: diameter, height },
     activeView: '3D', zoom: 1, renderMode: 'wireframe', showFillLine: false, showDimensions: false,
     viewport: windowSize(), opacity: 0.8, metalness: 0.1, materialRoughness: 0.8, flatShading: false,
     mirror: true, lockRight: true, preserveProfileProportions: true,
@@ -85,6 +88,9 @@ function Studio({ host, snapshot }) {
   const historical = !!customProfile && !ordered;
   const isEditing = !!snapshot.draft;
   const editorRef = useRef(null);
+  // A file with no saved grid gets a reference at first editor entry. Keep
+  // that reference for this document, including a Cancel or full local undo.
+  const gridSeed = useRef(null);
   const gesture = useRef(null);
   const [notice, setNotice] = useState('');
   const [activeView, setActiveView] = useState('3D');
@@ -154,6 +160,7 @@ function Studio({ host, snapshot }) {
   function loadProject(patch) {
     if (!current() || !host.beginOpen().complete(patch.document)) return false;
     editorRef.current = gesture.current = null;
+    gridSeed.current = null;
     setNotice('');
     setActiveView(patch.activeView);
     setZoom(patch.zoom);
@@ -311,7 +318,7 @@ function Studio({ host, snapshot }) {
   return (
     <div className="App">
       {isEditing && (
-        <ProfileWorkspace key={sessionId} host={host} snapshot={snapshot} transaction={editorRef.current}
+        <ProfileWorkspace key={sessionId} host={host} snapshot={snapshot} transaction={editorRef.current} gridSeed={gridSeed}
           geometryDesign={design} geometrySessionId={sessionId} customProfile={customProfile}
           sectionKind={sectionKind} editableProfile={editableProfile} mirror={mirror} lockRight={lockRight}
           height={dimensions.height} diameter={dimensions.diameter}

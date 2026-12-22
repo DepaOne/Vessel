@@ -4,6 +4,7 @@ import legacyProject from '../testFixtures/step0/legacy.json';
 import { readProject, updateDocument, documentToState, validateDocument, versionDocument } from './wareDocument';
 import { deserializeProject } from './saveLoad';
 import { sampleEditorProfile } from './editableProfile';
+import { createConstruction } from '../domain/profileConstruction';
 const copy = x => JSON.parse(JSON.stringify(x));
 const design = doc => doc.designs[doc.placements[0].designId];
 
@@ -85,7 +86,7 @@ test('multiple designs and placements survive editing the active design', () => 
 });
 
 test.each([
-  ['future version', d => { d.version=4; }],
+  ['future version', d => { d.version=5; }],
   ['unknown field', d => { d.mesh={}; }],
   ['units', d => { d.units.length='in'; }],
   ['negative height', d => { design(d).dimensions.height=-1; }],
@@ -193,4 +194,38 @@ test('v2 termination on an inactive design survives an unrelated edit and legacy
   expect(design(saved).profile).toEqual(design(loaded.document).profile);
   expect(saved.migration).toEqual(loaded.document.migration);
   expect(design(saved).dimensions).not.toHaveProperty('rimMode');
+});
+
+test('Ware v4 keeps guide heights and anchor behaviour through Save, Reopen and subsequent edits', () => {
+  const { document } = readProject(editableProject);
+  const construction = { ...createConstruction(), baseline: -7.625, rows: 9, width: 203.45 };
+  construction.guides.push({ id: 'guide-2', axis: 'y', value: -2.125 });
+  construction.snap.horizontal = true;
+  const updated = updateDocument(document, { ...documentToState(document), construction });
+  expect(updated.version).toBe(4);
+  expect(design(updated).profile).toEqual(design(document).profile);
+  const active = design(updated);
+  active.profile.editor.anchors[1].behavior = 'corner';
+  const loaded = readProject(copy(updated));
+  expect(loaded.editableProfile.anchors[1].behavior).toBe('corner');
+  expect(loaded.construction).toEqual(construction);
+  expect(loaded.document.migration).toEqual(document.migration);
+  expect(updateDocument(loaded.document, loaded)).toEqual(updated);
+  expect(() => readProject({ ...updated, version: 3 })).toThrow('Ware v4');
+  delete active.preferences.construction;
+  expect(versionDocument({ ...updated, version: 3 }).version).toBe(4);
+  active.profile.editor.anchors[1].behavior = 'unknown';
+  expect(() => readProject(updated)).toThrow('anchor behavior');
+  expect(design(document).preferences).not.toHaveProperty('construction');
+});
+
+test('malformed and duplicate drawing references are rejected on load', () => {
+  const { document } = readProject(defaultProject);
+  document.version = 4;
+  const guide = { id: 'guide', axis: 'x', value: 3.25 };
+  for (const changes of [{ guides: [guide, guide] }, { guides: [{ ...guide, value: null }] },
+    { rows: 1.5 }, { snap: {} }, { width: 0 }, { transientSelection: [] }]) {
+    design(document).preferences.construction = { ...createConstruction(), ...changes };
+    expect(() => readProject(document)).toThrow('construction references');
+  }
 });

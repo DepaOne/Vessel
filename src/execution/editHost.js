@@ -336,10 +336,12 @@ export function createEditHost({ design, document, lockedWorkingMl = null, requi
     return confirm(() => {
       invalidate();
       importReader = null;
-      if (!session.restore(undo)) { restoreCurrent(); return false; }
+      const label = session.restore(undo);
+      if (!label) { restoreCurrent(); return false; }
+      transactionId++;
+      if (label === 'construction') return restoreCurrent();
       view.reset();
       measurements = error = null;
-      transactionId++;
       return measure();
     });
   }
@@ -366,8 +368,17 @@ export function createEditHost({ design, document, lockedWorkingMl = null, requi
         invalidate();
         return dispatch('draft', draft.model(), null, 'preview', 'draft');
       },
-      requestApply(accepted) {
+      requestApply(accepted, finalModel, referencesOnly) {
         if (confirmed()) return false;
+        // Drawing references cannot change a measurement, a lock or a mesh.
+        // Keep the existing current result across Apply and its history entry.
+        if (referencesOnly) {
+          invalidate(true);
+          session.commit(finalModel(), session.lock(), 'construction');
+          scheduler.release('draft');
+          draft = error = null;
+          return restoreCurrent();
+        }
         invalidate();
         // Flush an outstanding locked preview for explicit approval. A new
         // solve cannot implicitly accept a resize the editor has never seen.
@@ -375,7 +386,7 @@ export function createEditHost({ design, document, lockedWorkingMl = null, requi
           return dispatch('draft', draft.model(), null, 'final', 'draft');
         }
         const intent = constrained() ? { proposedSize: accepted.proposedSize } : null;
-        return dispatch('apply', draft.model(), intent, 'final', 'draft');
+        return dispatch('apply', finalModel(), intent, 'final', 'draft');
       },
       cancel() {
         invalidate(true);

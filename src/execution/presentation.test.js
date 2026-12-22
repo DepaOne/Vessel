@@ -3,6 +3,7 @@ import { createSyncTransport } from './syncTransport';
 import { installTestGrowth } from '../testFixtures/installTestGrowth';
 import { growthDesign } from '../testFixtures/ordered/growthProfiles';
 import { readProject } from '../utils/wareDocument';
+import { createConstruction } from '../domain/profileConstruction';
 import file from '../testFixtures/step0/default.json';
 
 const style = { mode: 'surface' };
@@ -30,6 +31,35 @@ function delayed(design = cylinder, options = {}, pendingStart = false) {
   if (!pendingStart) finish('measure');
   return { host, jobs, next, finish, read: host.getSnapshot };
 }
+
+test('reference-only Apply, Undo and Redo retain the verified view and locks without any jobs', () => {
+  const { host, jobs, finish, read } = delayed();
+  finish('display');
+  host.edit('lockVolume', true);
+  finish('edit');
+  finish('display');
+  const before = read();
+  expect(before.lockedWorkingMl).toBeGreaterThan(0);
+  const draft = host.beginDraft();
+  draft.flush();
+  finish('draft');
+  finish('display');
+  const grid = { ...createConstruction(), visible: true, baseline: -6.5 };
+  function checkReferences(expected) {
+    expect(read().design.preferences?.construction).toEqual(expected);
+    expect(read().lockedWorkingMl).toBe(before.lockedWorkingMl);
+    expect(read().measurements).toBe(before.measurements);
+    expect(read().display).toBe(before.display);
+    expect(jobs).toHaveLength(0);
+  }
+  expect(draft.apply(read().preview, grid)).toBe(true);
+  checkReferences(grid);
+  expect(host.undo()).toBe(true);
+  checkReferences(undefined);
+  expect(host.redo()).toBe(true);
+  checkReferences(grid);
+  host.dispose();
+});
 
 test.each(['slider', 'cancel', 'failure'])('recovers an interrupted first measure after %s', action => {
   const { host, next, finish, read } = delayed(cylinder, {}, true);

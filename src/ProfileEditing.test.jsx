@@ -86,3 +86,43 @@ test('live draft is isolated, cancel restores the vessel, and applied curves can
   fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
   expect(screen.getByTestId('rendered-profile').textContent).toBe(applied);
 });
+
+test('grid-only Apply preserves a generated profile and its measurements through undo and reopen', () => {
+  render(<App />);
+  const click = name => fireEvent.click(screen.getByRole('button', { name }));
+  const before = screen.getByTestId('rendered-profile').textContent;
+  click('Edit profile');
+  click('Grid & snap');
+  click('Fit grid');
+  click('Apply profile');
+  expect(screen.getByTestId('rendered-profile').textContent).toEqual(before);
+  expect(screen.queryByText(/Custom profile active/)).toBeNull();
+  click('Undo');
+  click('Edit profile');
+  click('Grid & snap');
+  expect(screen.getByLabelText('Show grid')).not.toBeChecked();
+  click('Cancel');
+  click('Redo');
+  click('Edit profile');
+  click('Grid & snap');
+  expect(screen.getByLabelText('Show grid')).toBeChecked();
+});
+
+test('vertical placement survives re-entry while construction dimensions keep their original span', () => {
+  render(<App />);
+  const click = name => fireEvent.click(screen.getByRole('button', { name }));
+  click('Edit profile');
+  const svg = () => screen.getByLabelText('Editable vessel profile');
+  const first = () => svg().querySelector('.anchor');
+  const origin = +first().getAttribute('cy');
+  fireEvent.keyDown(window, { key: 'v' });
+  fireEvent.mouseDown(first(), { button: 0, clientX: 0, clientY: 100 });
+  fireEvent.mouseMove(window, { clientX: 35, clientY: 93 });
+  fireEvent.mouseUp(window);
+  expect(+first().getAttribute('cy')).toBeCloseTo(origin - 7, 10);
+  click('Apply profile');
+  click('Edit profile');
+  expect(+first().getAttribute('cy')).toBeCloseTo(origin - 7, 10);
+  expect(+first().getAttribute('cx')).toBe(0);
+  expect(+svg().querySelector('.construction-baseline').getAttribute('y1')).toBeCloseTo(origin, 10);
+});
