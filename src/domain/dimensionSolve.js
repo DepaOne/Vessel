@@ -3,6 +3,7 @@ import { immutableGeometrySnapshot } from './geometryOwnership';
 import { MAX_EVALUATIONS } from './capacitySearch';
 import { findSize } from './sizingPaths';
 import { checkGrowthSize } from './growth/growthSizingVerification';
+import { validDimensionLocks } from '../utils/wareDocument';
 import {
   internalTolerance, measureErrors, positive, unsupported, validDimensions, validSource, verifySizing
 } from './sizingVerification';
@@ -14,7 +15,8 @@ const proportion = 'preserveProfileProportions';
 
 export function constraintsFor(request, fixed, m) {
   const { height, diameter, fillLevel } = fixed.dimensions;
-  const c = Object.fromEntries(goals.filter(key => key in request).map(key => [key, request[key]]));
+  const c = { ...fixed.dimensionLocks };
+  for (const key of goals) if (key in request) c[key] = request[key];
   const preserve = request[proportion] ?? fixed.preferences?.[proportion];
   const lockedAspect = preserve && fixed.profile.kind !== 'default';
   const hardVolume = c.workingMl != null || c.brimMl != null;
@@ -22,11 +24,14 @@ export function constraintsFor(request, fixed, m) {
     c.brimMl ??= c.workingMl / (fillLevel / 100);
     c.branch = m.spill.branch;
   }
-  // Preserve the accepted construction, independent of both the authored
-  // drawing and any extra material that contributes to the finished size.
-  if (lockedAspect) c.aspect = diameter / height;
+  // The finished rim and foot can lie beyond the authored bounds. Use the
+  // measured pair before the edit, including its unrounded allowances.
+  if (lockedAspect) c.aspect = m.material.diameter / m.material.height;
   const count = axes.filter(key => c[key] != null).length;
-  if (!hardVolume && (!count || !lockedAspect)) {
+  if (lockedAspect && count === 1) {
+    if (c.height == null) c.height = c.diameter / c.aspect;
+    else c.diameter = c.height * c.aspect;
+  } else if (!hardVolume && !fixed.dimensionLocks && (!count || !lockedAspect)) {
     c.held = c.height == null ? 'height' : c.diameter == null ? 'diameter' : null;
     if (c.held) c[c.held] = m.material[c.held];
   }
@@ -73,7 +78,7 @@ function runSizing(design, request, options, verifyOnly, execution) {
       { lastSupportedResiduals: measureErrors(lastSupported, constraints) })
   });
   if (!prepared && !validSource(base)) return finish('invalid-source', 'input');
-  if (!validDimensions(base.dimensions) ||
+  if (!validDimensions(base.dimensions) || !validDimensionLocks(base.dimensionLocks) ||
       (base.preferences?.[proportion] !== undefined && typeof base.preferences[proportion] !== 'boolean') ||
       !intent || typeof intent !== 'object' || Array.isArray(intent) ||
       !options || typeof options !== 'object' || Array.isArray(options) || !Number.isSafeInteger(maxEvaluations) ||
@@ -84,8 +89,10 @@ function runSizing(design, request, options, verifyOnly, execution) {
 
   const patch = Object.fromEntries(edits.filter(key => key in intent).map(key => [key, intent[key]]));
   const editing = Object.keys(patch).length > 0;
-  const directEdit = verifyOnly || (editing && !goals.some(key => key in intent));
-  if ((!directEdit && !goals.some(key => key in intent) && !(intent[proportion] && base.profile.kind !== 'default')) ||
+  if (axes.some(axis => axis in intent && base.dimensionLocks?.[axis] != null &&
+      intent[axis] !== base.dimensionLocks[axis])) return finish('incompatible-constraints', 'input');
+  const directEdit = verifyOnly || (editing && !base.dimensionLocks && !goals.some(key => key in intent));
+  if ((!directEdit && !base.dimensionLocks && !goals.some(key => key in intent) && !(intent[proportion] && base.profile.kind !== 'default')) ||
       (editing && (axes.some(key => key in intent) || proportion in intent))) return finish('invalid-request', 'input');
   const dimensions = { ...base.dimensions, ...patch };
   if ('rimRoundness' in patch && !('rimRadius' in patch)) delete dimensions.rimRadius;
@@ -126,7 +133,7 @@ function runSizing(design, request, options, verifyOnly, execution) {
         last = compact(proposed).physicalMeasurements;
         if (!unsupported(last, c)) lastSupported = last;
         return last;
-      });
+      }, editing || !!base.dimensionLocks);
       method = outcome.method ?? null;
       if (outcome.reason) return finish(outcome.reason, 'search');
       size = outcome.size;

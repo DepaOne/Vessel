@@ -1,7 +1,8 @@
 import { createWorkerTransport } from '../../src/execution/workerTransport';
 import { growthDesign } from '../../src/testFixtures/ordered/growthProfiles';
+import { volumeBranchVessel } from '../../src/testFixtures/ordered/integrationProfiles';
 import { equalSnapshot } from '../../src/domain/geometryOwnership';
-import { drawingCheck, handleCheck, lockedCheck } from './editor';
+import { cafeCheck, drawingCheck, handleCheck, lockedCheck } from './editor';
 import {
   mount, open, save, project, button, check, number, scrub, setControl, select, view, ready, send, waitFor
 } from './studio';
@@ -315,6 +316,126 @@ async function sizing() {
 const roundness = () => number('rimRoundness');
 const section = () => find('#container path').getAttribute('d');
 const noError = () => !find('.controls [role=alert]');
+const axisButton = axis => find('button[aria-label="Lock ' + axis + '"]');
+
+async function toggleAxis(axis, locked) {
+  const id = axis.toLowerCase(), before = number(id);
+  check(axisButton(axis)?.getAttribute('aria-pressed') === String(!locked), 'Unexpected lock state ' + axis);
+  axisButton(axis).click();
+  await ready();
+  check(axisButton(axis)?.getAttribute('aria-pressed') === String(locked) &&
+    find('#' + id).disabled === locked && number(id) === before, 'Lock value or editability mismatch for ' + axis);
+}
+
+async function dimensionLocks() {
+  // The five-decimal inspector must never become the physical reference.
+  const h = 80.123456789, brim = 220000 / .9;
+  const diameterAt = t => 2 * (t + Math.sqrt(brim / (Math.PI * (h - t))));
+  for (const kind of ['cylinder', 'default']) {
+    step = 'Dimensional locks · ' + kind;
+    const design = growthDesign('cylinder');
+    if (kind === 'default') design.profile = { kind };
+    design.dimensions.height = h;
+    await open(project(design, 'section'));
+    const original = section(), height = number('height');
+    await toggleAxis('Height', true);
+    const file = await save();
+    check(section() === original && active(file).dimensionLocks.height === h &&
+      equalSnapshot(active(file).dimensions, design.dimensions), 'Height lock rounded or moved the vessel');
+    await change('volume', 220);
+    check(number('volume') === 220 && readout().includes('244.4 mL') && number('height') === height &&
+      Math.abs(number('diameter') - diameterAt(3)) < .00001, 'Height and working Volume solve');
+    await choose('Lock Volume');
+    const before = state();
+    const drag = scrub(find('#thickness'));
+    drag.move(4);
+    await waitFor(() => Math.abs(number('diameter') - diameterAt(4)) < .00001, 'held Diameter compensation');
+    check(number('height') === height && number('volume') === 220 && view().dataset.quality === 'full',
+      'Lost locked measurements during preview');
+    drag.end();
+    await ready();
+    const compensated = state();
+    historyButton('Undo').click();
+    await ready();
+    check(equalSnapshot(state(), before) && number('thickness') === 3, 'Height and Volume scrub Undo');
+    historyButton('Redo').click();
+    await ready();
+    check(equalSnapshot(state(), compensated) && number('thickness') === 4, 'Height and Volume scrub Redo');
+
+    await toggleAxis('Diameter', true);
+    const saved = await save('Save'), { dimensionLocks } = active(saved);
+    check(file.name === saved.name && dimensionLocks.height === h &&
+      Math.abs(dimensionLocks.diameter - diameterAt(4)) < 1e-8, 'Save lost the full-precision lock references');
+    await change('volume', 230);
+    const refusal = find('.controls [role=alert]')?.textContent;
+    check(refusal?.includes('Unlock Height or Diameter') && !readout().includes('Requested Volume') &&
+      equalSnapshot(state(), compensated) && equalSnapshot(active(await save()), active(saved)),
+      'Rejected Volume target changed the accepted design or readout');
+    await toggleAxis('Height', false);
+    await change('volume', 230);
+    check(noError() && number('volume') === 230 && number('height') > height &&
+      number('diameter') === compensated.diameter, 'Unlocking Height did not allow a Volume retry');
+    await open(saved);
+    check(find('#height').disabled && find('#diameter').disabled && !readout().includes('Locked Volume') &&
+      historyButton('Undo').disabled, 'Reopen lost axis locks or leaked session state');
+    await toggleAxis('Height', false);
+    await choose('Lock Volume');
+    await change('thickness', 5);
+    const expected = 5 + brim / (Math.PI * (dimensionLocks.diameter / 2 - 5) ** 2);
+    check(noError() && number('volume') === 220 && number('diameter') === compensated.diameter &&
+      Math.abs(number('height') - expected) < .00001, 'Diameter and Volume did not compensate through Height');
+    report.steps.push({ id: step, dimensionLocks, refusal, ...state() });
+  }
+
+  for (const id of ['recess', 'beaker', 'rolled-lip']) {
+    step = 'Both axes · ' + id;
+    const design = growthDesign(id);
+    await open(project(design, 'section'));
+    const initial = state(), sharp = section();
+    await toggleAxis('Height', true);
+    await toggleAxis('Diameter', true);
+    const wall = Number((design.dimensions.thickness + .1).toFixed(1));
+    await change('thickness', wall);
+    await change('rimRoundness', 50);
+    check(noError() && number('thickness') === wall && roundness() === 50 && section() !== sharp &&
+      number('height') === initial.height && number('diameter') === initial.diameter &&
+      equalSnapshot(active(await save()).profile, design.profile), 'Thickness or rounding moved the locked exterior');
+    report.steps.push({ id: step, ...state() });
+  }
+
+  step = 'Finished proportions · rounded returning lip';
+  const { height, diameter } = active(await save()).dimensionLocks;
+  await toggleAxis('Height', false);
+  await toggleAxis('Diameter', false);
+  await choose('Preserve profile proportions');
+  await change('height', 90);
+  check(number('height') === 90 && Math.abs(number('diameter') - 90 * diameter / height) < .00001,
+    'Proportions lost the physical allowances on the returning rim');
+  report.steps.push({ id: step, ...state() });
+}
+
+async function volumeRecovery() {
+  step = '192-point Volume recovery';
+  await open(project(volumeBranchVessel({ rimRadius: 4.90547 }), 'section'));
+  await choose('Lock Volume');
+  const before = state(), original = section();
+  check(before.height === 276.53571 && before.diameter === 193.69124 && before.volume === 3635.1426 &&
+    Math.abs(roundness() - 98.1094) < .00001 && readout().includes('4039.0 mL') &&
+    !readout().includes('1000 mL'), 'Old requested Volume obscures the current working Volume');
+  await change('volume', 1000);
+  const refusal = find('.controls [role=alert]')?.textContent;
+  check(refusal?.includes('Volume') && !/wetted|spill point/i.test(refusal) && historyButton('Undo').disabled &&
+    equalSnapshot(state(), before) && section() === original, 'Rejected target was retained or created an undo step');
+  for (const fill of [89, 91]) {
+    await change('fillLevel', fill);
+    check(noError() && number('fillLevel') === fill && number('volume') === before.volume &&
+      section() !== original && readout().includes('Locked Volume'), 'Nearby Fill compensation failed');
+  }
+  await change('volume', 3650);
+  check(noError() && number('volume') === 3650 && readout().includes('Locked Volume'),
+    'A feasible Volume edit failed after a rejected target');
+  report.steps.push({ id: step, before, refusal, ...state() });
+}
 
 // For an upright cylinder read the outer tangent directly from the
 // rendered Section. Its vertical travel from the sharp tip equals R.
@@ -556,11 +677,13 @@ async function run() {
     await roundedRims();
     await angleSweep();
     await rimStops();
+    await dimensionLocks();
+    await volumeRecovery();
     if (window.location.hash !== '#smoke') {
       await repairs();
-      for (const [name, exercise] of Object.entries({ drawingCheck, handleCheck, lockedCheck })) {
+      for (const [name, exercise] of Object.entries({ drawingCheck, handleCheck, lockedCheck, cafeCheck })) {
         step = name;
-        report.steps.push({ id: name, ...await exercise({ roundTrip, state }) });
+        report.steps.push({ id: name, ...await exercise({ roundTrip, state, toggleAxis }) });
       }
     }
   } catch (error) {

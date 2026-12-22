@@ -70,6 +70,23 @@ export function bowlDesign(count, editable = false) {
   return design;
 }
 
+// The original drawing was unavailable. This synthetic curved wall has
+// 192 points and a short upright rim. Its foot width was chosen to match
+// the reported working volume at the reported finished dimensions.
+export function volumeBranchVessel(rim) {
+  const height = 276.53571, diameter = 193.69124, foot = 0.4763148812;
+  const points = [{ x: 0, y: 0 }];
+  for (let i = 0; i < 190; i++) {
+    const t = i / 189;
+    const x = diameter / 2 * (foot + (1 - foot) * Math.sin(Math.PI * t));
+    points.push({ x, y: (height - 10) * t });
+  }
+  points.push({ x: points.at(-1).x, y: height });
+  const { id, profile } = sampleDesign(points);
+  return { id, profile, preferences: { preserveProfileProportions: true },
+    dimensions: { height, diameter, thickness: 10, fillLevel: 90, volume: 1000, volumeMode: 'usable', ...rim } };
+}
+
 // Independent check on a classified CCW polygon. Descending edges subtract.
 export function signedVolumeMl({ vertices, edges }) {
   return Math.PI / 3000 * edges.reduce((sum, { from, to }) => {

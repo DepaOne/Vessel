@@ -44,7 +44,7 @@ export function measureErrors(m, constraints) {
     if (target != null) errors[key] = error(m.capacity[key], target, target * RELATIVE_PRECISION);
   }
   if (constraints.aspect != null || constraints.scaleRatio != null) {
-    const { height, diameter } = m.construction;
+    const { height, diameter } = constraints.aspect == null ? m.construction : m.material;
     const k = constraints.aspect ?? constraints.scaleRatio;
     errors.aspect = error(diameter, k * height, lengthTolerance(diameter));
     errors.ratio = error(diameter / height, k, k * LENGTH_POLICY.relative);

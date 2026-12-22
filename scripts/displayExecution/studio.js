@@ -133,11 +133,11 @@ export async function open(doc) {
   await ready();
 }
 
-export async function save() {
+export async function save(action = 'Save as…') {
   saved = null;
-  button('Save as…').click();
+  button(action).click();
   await waitFor(() => saved && document.querySelector('.file-status').textContent.includes('Saved saved' + index),
-    'Save As');
+    action);
   return saved;
 }
 

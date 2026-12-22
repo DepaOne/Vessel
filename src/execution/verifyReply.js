@@ -1,6 +1,6 @@
 import { equalSnapshot as same } from '../domain/geometryOwnership';
 import { constraintsFor } from '../domain/dimensionSolve';
-import { planPhysicalEdit } from '../domain/physicalParameterEditing';
+import { planPhysicalEdit, profileResizeRequest } from '../domain/physicalParameterEditing';
 import { measureErrors, positive, validDimensions, verifySizing } from '../domain/sizingVerification';
 import { checkGenerated } from './generatedEditing';
 import { workingMlAtFill } from '../domain/physicalMeasurements';
@@ -79,8 +79,8 @@ function consistentMeasurements(t, m, d) {
 function expectedPlan(t, design) {
   if (t.operation === 'edit') return planPhysicalEdit(design, t.intent, t.lockedWorkingMl);
   if (t.operation === 'solve') return { base: design, request: t.intent };
-  if (t.operation !== 'measure' && t.lockedWorkingMl !== null) {
-    return { base: design, request: { workingMl: t.lockedWorkingMl } };
+  if (t.operation === 'draft' || t.operation === 'apply') {
+    return { base: design, request: profileResizeRequest(design, t.lockedWorkingMl, t.draftFromDefault) };
   }
   return { base: design, request: null };
 }
@@ -93,6 +93,8 @@ function verifiedPatch({ ticket: t, design, reference }, result) {
   if (!validDimensions(d) || !consistentMeasurements(t, m, d) ||
       result.brimMl !== m.capacity.brimMl || result.achievedWorkingMl !== m.capacity.workingMl ||
       result.requestedWorkingMl !== d.volume) return false;
+  if (t.operation !== 'measure' && t.dimensionLocks &&
+      Object.values(measureErrors(m, t.dimensionLocks)).some(error => !error.passed)) return false;
   if (t.operation === 'generated-edit') return checkGenerated({ ticket: t, design }, result);
   const { base, request } = expectedPlan(t, design);
   if (!base || !same(patch.preferences, base.preferences) ||
@@ -108,7 +110,7 @@ function verifiedPatch({ ticket: t, design, reference }, result) {
     if (parameter === 'targetUsableVolume' && lock !== null) lock = value;
   }
   if (result.lockedWorkingMl !== lock) return false;
-  if (t.operation === 'apply' && lock !== null &&
+  if (t.operation === 'apply' && (lock !== null || t.dimensionLocks) &&
       !same(t.intent.proposedSize, { height: d.height, diameter: d.diameter })) return false;
 
   const fixed = { ...base, dimensions: { ...base.dimensions } };
@@ -118,7 +120,7 @@ function verifiedPatch({ ticket: t, design, reference }, result) {
   if (request && 'rimRoundness' in request) delete fixed.dimensions.rimRadius;
   if (d.rimMode !== fixed.dimensions.rimMode || d.rimAngle !== fixed.dimensions.rimAngle ||
       d.rimRoundness !== fixed.dimensions.rimRoundness || d.rimRadius !== fixed.dimensions.rimRadius) return false;
-  const solving = request && (request.preserveProfileProportions === true ||
+  const solving = request && (!!t.dimensionLocks || request.preserveProfileProportions === true ||
     ['height', 'diameter', 'workingMl', 'brimMl'].some(key => key in request));
   if (solving && (!positive(result.base?.material?.height) || !positive(result.base.material.diameter) ||
       (m.source && (result.base.source?.radius !== m.source.radius || result.base.source?.height !== m.source.height)))) {

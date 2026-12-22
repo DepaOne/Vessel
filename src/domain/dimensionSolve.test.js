@@ -86,12 +86,13 @@ test('a diameter edit adjusts both inputs to hold the measured height', () => {
   checkLength(next.design.dimensions.height, 99.6412959499);
 });
 
-test('the adjusted flare ratio fixes the normal allowance during proportional sizing', () => {
+test('the adjusted flare keeps its finished aspect and remeasures the normal allowance', () => {
   const base = measurementDesign('flare', { height: 77, diameter: 93 });
   const result = verified(base, { height: 100, preserveProfileProportions: true });
   const { height, diameter } = result.design.dimensions;
-  checkLength(height, 100 - 3 * 9.3 / Math.hypot(77, 9.3));
-  checkLength(diameter, height * 93 / 77);
+  const originalHeight = 77 + 3 * 9.3 / Math.hypot(77, 9.3);
+  checkLength(diameter, 100 * 93 / originalHeight);
+  checkLength(height, 100 - 3 * (diameter / 10) / Math.hypot(height, diameter / 10));
 });
 
 const primary = [
@@ -254,9 +255,10 @@ test.each([
 test('both axes, both volumes and P can agree or conflict independently', () => {
   const base = measurementDesign('lowerReturn');
   const reference = deriveDesignGeometry(measurementDesign('lowerReturn',
-    { height: 90, diameter: 120 })).physicalMeasurements;
+    { height: 93, diameter: 123 })).physicalMeasurements;
   const { workingMl, brimMl } = reference.capacity;
-  const all = { height: 96, diameter: 126, workingMl, brimMl, preserveProfileProportions: true };
+  // The 6 mm allowances are fixed. The 66 × 86 mm material pair scales by 1.5.
+  const all = { height: 99, diameter: 129, workingMl, brimMl, preserveProfileProportions: true };
   const result = verified(base, all);
   expect(result).toMatchObject({ method: 'fixed-allowance', evaluations: 2 });
   for (const field of ['workingMl', 'brimMl']) {

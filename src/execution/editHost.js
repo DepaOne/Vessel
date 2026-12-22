@@ -8,6 +8,8 @@ import { createPresentation } from './presentation';
 import { createDraft } from './draftTransaction';
 import { createRimScrub } from './rimScrub';
 import { compatibleRim, roundnessPercent } from '../domain/rimRoundness';
+import { measureErrors } from '../domain/sizingVerification';
+import { defaultRoundnessLimit } from '../domain/defaultRim';
 
 let lifetimes = 0;
 const navigationKeys = new Set(['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight',
@@ -30,6 +32,7 @@ export function createEditHost({ design, document, lockedWorkingMl = null, requi
   let openReader = null, importReader = null;
   let opening = !!document;
   const confirmed = () => pending?.phase === 'final';
+  const constrained = () => session.lock() !== null || !!session.current().dimensionLocks;
   const getSnapshot = () => Object.freeze(disposed ? { disposed: true, pending: false } : {
     ...session.snapshot(), ...view.state(), measurements, confirming: confirmed(), error, preview: draft ? draft.preview() : preview,
     draft: draft?.model() ?? null, rangeFeedback, rimRoundnessLimit: measurements ? rimRoundnessLimit : null,
@@ -117,7 +120,8 @@ export function createEditHost({ design, document, lockedWorkingMl = null, requi
     }
     if (scrub) {
       const value = retry ?? scrub.begin(roundnessPercent(subject.dimensions, measurements) ?? 0, intent.value,
-        measurements ? rimRoundnessMinimum : 0, measurements ? rimRoundnessLimit ?? 100 : 100, session.lock() != null);
+        measurements ? rimRoundnessMinimum : 0, measurements ? rimRoundnessLimit ?? 100 : 100,
+        constrained() || rimRoundnessLimit == null);
       intent = { ...intent, value };
     }
     if (operation === 'edit' && subject.profile.sectionKind !== 'complete-exterior') operation = 'generated-edit';
@@ -128,6 +132,7 @@ export function createEditHost({ design, document, lockedWorkingMl = null, requi
     const modelSequence = editing ? draft.sequence() : 0;
     const ticket = {
       ...version, lifetime, context, modelSequence, phase, intent, operation,
+      draftFromDefault: editing && base.profile.kind === 'default',
       transactionId, inputSequence, requestId: ++requestId, lockedWorkingMl: session.lock(),
       geometryOptions: settings, maxEvaluations
     };
@@ -185,6 +190,8 @@ export function createEditHost({ design, document, lockedWorkingMl = null, requi
         draft.present(result, authority, !!presentation);
       } else if (operation === 'measure') {
         measurements = result.measurements;
+        if (measurements && subject.dimensionLocks && Object.values(measureErrors(measurements,
+          subject.dimensionLocks)).some(e => !e.passed)) error = 'lock-mismatch';
       } else if (phase === 'preview') {
         preview = result.ok ? Object.freeze({ ticket: authority, measurements: result.measurements,
           patch: result.patch, freshness: 'current' }) : null;
@@ -236,6 +243,29 @@ export function createEditHost({ design, document, lockedWorkingMl = null, requi
     return confirm(() => {
       transactionId++;
       inputSequence++;
+      if (parameter === 'lockHeight' || parameter === 'lockDiameter') {
+        const axis = parameter === 'lockHeight' ? 'height' : 'diameter';
+        const current = session.current();
+        const locks = { ...current.dimensionLocks };
+        if (typeof value !== 'boolean' || (value && !measurements?.material.available)) return false;
+        if (value === (locks[axis] != null)) return true;
+        if (value) locks[axis] = measurements.material[axis];
+        else delete locks[axis];
+        const next = { ...current };
+        if (Object.keys(locks).length) next.dimensionLocks = locks;
+        else delete next.dimensionLocks;
+        // No geometry changed. Keep the accepted full-precision evidence
+        // and the existing display rather than re-deriving a rounded value.
+        importReader = error = null;
+        session.commit(ownDesign(next), session.lock(), parameter);
+        // The old stop describes a different set of free axes. On an
+        // ordered wall the first drag verifies its new limit in the worker.
+        rimRoundnessMinimum = 0;
+        rimRoundnessLimit = next.profile.kind === 'default' ?
+          defaultRoundnessLimit(next.dimensions, locks.height) : null;
+        publish();
+        return true;
+      }
       return executeEdit(parameter, value);
     });
   }
@@ -341,10 +371,10 @@ export function createEditHost({ design, document, lockedWorkingMl = null, requi
         invalidate();
         // Flush an outstanding locked preview for explicit approval. A new
         // solve cannot implicitly accept a resize the editor has never seen.
-        if (session.lock() !== null && !accepted) {
+        if (constrained() && !accepted) {
           return dispatch('draft', draft.model(), null, 'final', 'draft');
         }
-        const intent = session.lock() !== null ? { proposedSize: accepted.proposedSize } : null;
+        const intent = constrained() ? { proposedSize: accepted.proposedSize } : null;
         return dispatch('apply', draft.model(), intent, 'final', 'draft');
       },
       cancel() {
@@ -384,7 +414,7 @@ export function createEditHost({ design, document, lockedWorkingMl = null, requi
   }
 
   function beginImport() {
-    if (disposed || draft || gesture || confirmed() || session.lock() !== null) return null;
+    if (disposed || draft || gesture || confirmed() || constrained()) return null;
     const token = {};
     importReader = token;
     const start = session.current();

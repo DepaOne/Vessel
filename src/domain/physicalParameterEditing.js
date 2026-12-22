@@ -41,8 +41,7 @@ export function planPhysicalEdit(design, intention, lock = null) {
     { ...design, preferences: { ...design.preferences, [proportions]: value } } :
     volumeEdit ? { ...design, dimensions: { ...design.dimensions, volume: value } } : design;
 
-  // A proportion toggle changes only the preference. The accepted construction
-  // pair already records the exact adjusted aspect, even across file reloads.
+  // Toggling the preference leaves the accepted physical pair unchanged.
   if (toggle) return { base, request: null };
   const request = { [fields[parameter]]: value };
   // An old inclined cap stays in its original position until its first
@@ -57,7 +56,7 @@ export function planPhysicalEdit(design, intention, lock = null) {
   return { base, request };
 }
 
-// Lock state is transient and supplied by the caller, never inferred from
+// The Volume lock is transient and supplied by the caller, never inferred from
 // volumeMode, preferences or the last saved request.
 export function editPhysicalDesign(design, intention, options = {}, execution) {
   const { lockedWorkingMl: lock = null } = options ?? {};
@@ -97,19 +96,28 @@ export function previewProfileResize(draft, options = {}) {
 }
 
 export function applyProfileResize(draft, preview, options = {}) {
-  const lock = options?.lockedWorkingMl;
-  if (!positive(lock) || !preview?.ok || !equalSnapshot(preview.basis, { draft, options })) {
+  const lock = options?.lockedWorkingMl ?? null;
+  if (!preview?.ok || !equalSnapshot(preview.basis, { draft, options })) {
     return refused('stale-preview', lock);
   }
   return verifyProfileResize(draft, options, preview.proposedSize ?? null);
 }
 
+export function profileResizeRequest(design, lock, fromDefault) {
+  if (lock == null && !design.dimensionLocks) return null;
+  // The generated cup has no active proportions switch. Its saved default
+  // for future custom profiles cannot pin a second axis during drawing.
+  return { ...(lock != null && { workingMl: lock }),
+    ...(fromDefault && design.dimensionLocks && { preserveProfileProportions: false }) };
+}
+
 // A worker preview returns only the dimensions and measured evidence.
 // The main-thread owner checks the draft basis before dispatching Apply.
 export function verifyProfileResize(draft, options, proposedSize, execution) {
-  const lock = options?.lockedWorkingMl;
-  if (!positive(lock)) return refused('missing-volume-lock', null);
-  const result = solvePhysicalSize(draft, { workingMl: lock }, options, execution);
+  const lock = options?.lockedWorkingMl ?? null;
+  const request = profileResizeRequest(draft, lock, options?.draftFromDefault);
+  if (!request) return refused('missing-volume-lock', null);
+  const result = solvePhysicalSize(draft, request, options, execution);
   if (!result.ok) return refused(result.reason, lock, result);
   const { height, diameter } = result.design.dimensions;
   if (proposedSize !== undefined && !equalSnapshot({ height, diameter }, proposedSize)) {

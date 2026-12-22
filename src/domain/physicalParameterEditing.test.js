@@ -41,8 +41,8 @@ test.each([['height', 100, 'diameter'], ['diameter', 120, 'height']])(
     const proportional = success(edit(p, axis, target));
     expect(proportional.measurements.material[axis]).toBeCloseTo(target, 7);
     expect(proportional.measurements.material[other]).not.toBeCloseTo(initial.material[other]);
-    const { height, diameter } = proportional.design.dimensions;
-    expect(diameter / height).toBeCloseTo(4 / 3, 12);
+    const { height, diameter } = proportional.measurements.material;
+    expect(diameter / height).toBeCloseTo(initial.material.diameter / initial.material.height, 10);
     const lock = initial.capacity.workingMl;
     const compensated = success(edit(flare, axis, target, lock));
     expect(compensated.measurements.material[axis]).toBeCloseTo(target, 7);
@@ -113,7 +113,7 @@ test('capture and release preserve the adjusted construction with or without loc
   const fill = success(edit(loaded, 'fillPercentage', 50));
   expect(fill.design.dimensions).toMatchObject({ height: 74, diameter: 88 });
   const changed = success(edit(loaded, 'targetUsableVolume', 225));
-  expect(changed.residuals.ratio.target).toBe(88 / 74);
+  expect(changed.residuals.ratio.target).toBe(88 / measure(loaded).material.height);
   const unlocked = success(edit(stretched, 'targetUsableVolume', 225));
   expect(unlocked.residuals.ratio.target).toBe(88 / 74);
 });

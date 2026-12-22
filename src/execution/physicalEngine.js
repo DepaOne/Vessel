@@ -87,9 +87,9 @@ function run(ticket, design, execution) {
     case 'solve': return solvePhysicalSize(design, intent, options, execution);
     case 'apply':
     case 'draft':
-      if (lockedWorkingMl != null) {
+      if (lockedWorkingMl != null || design.dimensionLocks) {
         const proposed = operation === 'apply' ? intent?.proposedSize ?? null : undefined;
-        return verifyProfileResize(design, options, proposed, execution);
+        return verifyProfileResize(design, { ...options, draftFromDefault: ticket.draftFromDefault }, proposed, execution);
       }
       return measure(design, execution);
     case 'measure': return measure(design, execution);
@@ -179,7 +179,9 @@ export function createPhysicalEngine() {
       }
       if (initial) {
         if (ticket.context !== 'candidate') owner.geometry = last;
-        base = startingEvidence(last.physicalMeasurements);
+        // A change of fill can keep the very same construction. Its final
+        // working volume must not overwrite the evidence used to start it.
+        base ??= startingEvidence(last.physicalMeasurements);
       }
       return last;
     } };
@@ -200,8 +202,11 @@ export function createPhysicalEngine() {
     // discovery out of the preview loop and every compact sizing trial.
     let rimRoundnessLimit = null;
     if (result.ok && (ticket.operation === 'measure' || ticket.phase === 'final')) {
-      if (profile.kind === 'default') rimRoundnessLimit = defaultRoundnessLimit(result.design.dimensions);
-      else if (last?.construction === 'growth') rimRoundnessLimit = orderedRoundnessLimit(last, settings);
+      if (profile.kind === 'default') {
+        rimRoundnessLimit = defaultRoundnessLimit(result.design.dimensions, design.dimensionLocks?.height);
+      } else if (last?.construction === 'growth' && !design.dimensionLocks) {
+        rimRoundnessLimit = orderedRoundnessLimit(last, settings);
+      }
     }
     return project(result, ticket, stats, base, rimRoundnessLimit);
   }

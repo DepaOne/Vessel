@@ -13,6 +13,9 @@ const explain = reason => reason?.replace(/[-_]/g, ' ');
 function PreviewReadout({ snapshot, fillLevel }) {
   const { preview, display, displayError, pending, error } = snapshot;
   if (preview?.freshness === 'retained') return <span>Measurements unavailable while the draft is invalid.</span>;
+  if (error && (snapshot.design.dimensionLocks || snapshot.lockedWorkingMl != null)) return (
+    <span role="alert">This shape cannot keep the locked measurements. Adjust the drawing or cancel to change the locks.</span>
+  );
   if (error) return <span role="alert">Unable to verify this profile ({explain(error)}). Adjust the drawing or cancel.</span>;
   if (pending || !preview?.measurements) return <span>Checking profile…</span>;
   if (displayError) return <span role="alert">Preview unavailable ({explain(displayError)}). The drawing is preserved.</span>;
@@ -38,7 +41,7 @@ export default function ProfileWorkspace({ host, snapshot, transaction, geometry
   const previous = useRef(initialModel);
   const [replaceHistorical, setReplaceHistorical] = useState(false);
   const [confirm, setConfirm] = useState(false);
-  const locked = snapshot.lockedWorkingMl != null;
+  const locked = snapshot.lockedWorkingMl != null || !!geometryDesign.dimensionLocks;
   const { display, preview } = snapshot;
   const ready = !snapshot.pending && preview?.freshness === 'current' &&
     (snapshot.displayError || (display?.freshness === 'current' && preview.measurements === display.measurements));
@@ -113,8 +116,10 @@ export default function ProfileWorkspace({ host, snapshot, transaction, geometry
                 {snapshot.draft.profile.sectionKind && ' Ware will treat it as a complete exterior. Dimensions and capacity may change.'}
                 {' '}Cancel to keep the original.
               </>}
-              {locked && (ready ? `Resize to ${preview.measurements.material.height.toFixed(2)} × ${preview.measurements.material.diameter.toFixed(2)} mm to keep ${snapshot.lockedWorkingMl.toFixed(2)} mL?` :
-                snapshot.error ? 'No verified resize is available.' : 'Checking the locked volume…')}
+              {locked && (ready ? <>
+                Resize to {preview.measurements.material.height.toFixed(2)} × {preview.measurements.material.diameter.toFixed(2)} mm
+                {snapshot.lockedWorkingMl != null && ` to keep ${snapshot.lockedWorkingMl.toFixed(2)} mL`}?
+              </> : snapshot.error ? 'No verified resize is available.' : 'Checking the locked measurements…')}
             </p>}
             <PreviewCylinder {...appearance} preserveDraftView display={display} />
           </div>

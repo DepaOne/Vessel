@@ -8,7 +8,7 @@ import { ownDesign, seal } from './protocol';
 const physicalInputs = ['height', 'diameter', 'thickness', 'rimRadius', 'rimRoundness', 'rimMode', 'rimAngle'];
 
 // Owned entirely by the host. A session is replaced even for an identical
-// reopen. Locks live alongside history entries, never inside a saved design.
+// reopen. Only the transient Volume anchor lives alongside history entries.
 export function createAcceptedSession({ design, document, lockedWorkingMl = null, session,
   requiresSaveAs = false, original = null }) {
   if (document) {

@@ -37,7 +37,11 @@ const messages = {
   'rim-radius-unsupported': 'This section cannot support a rounded rim. Set roundness to zero.',
   'capacity-unavailable': 'Capacity unavailable. Check the profile and rim.',
   'material-unavailable': 'Overall dimensions need a supported material section.',
-  'capacity-branch-changed': 'The wetted surface or spill point changed during sizing. This edit could not keep Volume.',
+  'capacity-branch-changed': 'This shape cannot meet that Volume. Try a smaller change or adjust the profile.',
+  'support-boundary': 'That size exceeds the available wall. Try a closer value.',
+  'unsupported-combination': 'This shape cannot keep the current Volume. Try a different size or unlock Volume.',
+  'lock-mismatch': 'The saved lock differs from the measured size. Unlock it and check the profile.',
+  'precision-limit': 'Ware could not verify that size. Try a closer value.',
   'incompatible-constraints': 'These dimensions and locks conflict. Change a value or release a lock.',
   'initialization-failed': 'Geometry could not start. Reload Ware to retry.',
   'invalid-reply': 'The calculation could not be verified. The previous design is preserved.',
@@ -72,7 +76,7 @@ function App({ createTransport = createWorkerTransport }) {
 
 function Studio({ host, snapshot }) {
   const { design, display, session: sessionId, lockedWorkingMl } = snapshot;
-  const { profile, dimensions, preferences } = design;
+  const { profile, dimensions, preferences, dimensionLocks } = design;
   const { sectionKind } = profile;
   const { mirror, lockRight, preserveProfileProportions } = preferences;
   const customProfile = useMemo(() => getDesignProfilePoints(profile), [profile]);
@@ -119,8 +123,13 @@ function Studio({ host, snapshot }) {
   const achieved = m?.capacity.workingMl ?? m?.generated?.historicalWorkingMl ?? null;
   const fillLine = showFillLine && display?.freshness === 'current' ? display.payload.fillLine : null;
   const volume = historical ? shown.volume : achieved;
-  const geometryError = notice || explain(snapshot.error);
   const locked = lockedWorkingMl !== null;
+  const conflict = snapshot.error === 'incompatible-constraints';
+  const geometryError = notice ||
+    (conflict && dimensionLocks?.height && dimensionLocks?.diameter && 'Unlock Height or Diameter to change Volume.') ||
+    (conflict && ordered && preserveProfileProportions && 'The locks conflict. Turn off Preserve profile proportions or release a lock.') ||
+    (conflict && locked && 'The locks conflict. Unlock Volume or a dimension to resize.') ||
+    explain(snapshot.error);
   const waiting = snapshot.pending || snapshot.displayPending;
   const busy = snapshot.confirming;
   const appearance = { strokeColor, technicalFillColor, technicalStippleColor, zoom, renderMode, technicalGrainIntensity, technicalGrainScale,
@@ -203,6 +212,12 @@ function Studio({ host, snapshot }) {
       onInteractionEnd: finishParameterTransaction
     };
   }
+  function axisField(axis, name) {
+    const held = dimensionLocks?.[axis] != null;
+    return { ...field(axis), disabled: held || (ordered && !m?.material.available),
+      lock: !historical && { name, held, disabled: snapshot.pending || (!held && !m?.material.available),
+        toggle: () => edit('lock' + name, !held) } };
+  }
   const updateProfileProportionLock = value => edit('preserveProfileProportions', value);
   const undoDesign = () => { if (current()) { setNotice(''); finishParameterTransaction(); host.undo(); } };
   const redoDesign = () => { if (current()) { setNotice(''); finishParameterTransaction(); host.redo(); } };
@@ -216,7 +231,8 @@ function Studio({ host, snapshot }) {
     if (!current() || isEditing || gesture.current) return false;
     const reader = host.beginImport();
     if (!reader) {
-      setNotice(locked ? 'Unlock Volume before replacing the profile.' : 'Finish the pending edit first.');
+      setNotice(dimensionLocks ? 'Unlock the dimensions before replacing the profile.' :
+        locked ? 'Unlock Volume before replacing the profile.' : 'Finish the pending edit first.');
       return false;
     }
     setNotice('');
@@ -381,10 +397,10 @@ function Studio({ host, snapshot }) {
             </section>
             <section className="inspector-section" aria-labelledby="section-dimensions">
               <h2 id="section-dimensions">Dimensions</h2>
-              <WareNumberField {...field('height')} id="height" label="Overall height" unit="mm"
-                min={10} max={1000} value={mm(height)} disabled={ordered && !m?.material.available} />
-              <WareNumberField {...field('diameter')} id="diameter" label="Overall diameter" unit="mm"
-                min={10} max={1000} value={mm(diameter)} disabled={ordered && !m?.material.available} />
+              <WareNumberField {...axisField('height', 'Height')} id="height" label="Overall height" unit="mm"
+                min={10} max={1000} value={mm(height)} />
+              <WareNumberField {...axisField('diameter', 'Diameter')} id="diameter" label="Overall diameter" unit="mm"
+                min={10} max={1000} value={mm(diameter)} />
               {customProfile !== null && (
                 <div className="control-group">
                   <label>
@@ -458,7 +474,6 @@ function Studio({ host, snapshot }) {
                   ' · ' + m.capacity.reason.replaceAll('-', ' ')}</> :
                   <>{ordered ? 'Geometric brim' : 'Calculated capacity'}: {calculatedCapacity.toFixed(1)} mL
                     <br />At {fillLevel}% fill: {achieved.toFixed(1)} mL</>}
-                <br />Requested Volume · {mm(shown.volume)} mL
                 {locked && <><br />Locked Volume · {mm(lockedWorkingMl)} mL</>}
                 {m?.spill.available && <><br />Spill height · {mm(m.spill.z)} mm
                   <br />Opening at spill · Ø {mm(2 * m.opening.radius)} mm</>}

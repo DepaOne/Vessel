@@ -11,6 +11,7 @@ beforeAll(async () => { await installTestGrowth(); });
 
 const preserve = 'preserveProfileProportions';
 const ratio = ({ dimensions }) => dimensions.diameter / dimensions.height;
+const finishedRatio = ({ material }) => material.diameter / material.height;
 
 function open(file, shape) {
   const { document } = readProject(file);
@@ -58,12 +59,13 @@ test('capture, release and recapture follow each adjusted cylinder through Undo,
   host.dispose();
 });
 
-test('repeated measured axes scale the construction pair while wall allowances stay fixed', () => {
+test('repeated measured axes scale the finished pair while wall allowances stay fixed', () => {
   const { host, edit } = open(original, 'return');
   edit('height', 92.4567891);
   const start = edit('diameter', 102.87654321);
-  const k = ratio(start);
-  expect(k).not.toBeCloseTo(102.87654321 / 92.4567891, 4);
+  const k = finishedRatio(host.getSnapshot().measurements);
+  expect(k).toBeCloseTo(102.87654321 / 92.4567891, 12);
+  expect(k).not.toBeCloseTo(ratio(start), 4);
   edit(preserve, true);
   for (let i = 0; i < 40; i++) {
     const axis = i % 2 ? 'diameter' : 'height';
@@ -71,7 +73,7 @@ test('repeated measured axes scale the construction pair while wall allowances s
     const next = edit(axis, target);
     expect(host.getSnapshot().measurements.material[axis]).toBeCloseTo(target, 7);
     expect(next.dimensions.thickness).toBe(3);
-    expect(ratio(next)).toBeCloseTo(k, 13);
+    expect(finishedRatio(host.getSnapshot().measurements)).toBeCloseTo(k, 13);
   }
   host.dispose();
 });
@@ -100,6 +102,7 @@ test('rounded Volume compensation survives Undo, Redo and reopening with its exa
   edit('rimMode', 'custom');
   edit('rimAngle', -25);
   const start = edit(preserve, true);
+  const k = finishedRatio(host.getSnapshot().measurements);
   edit('lockVolume', true);
   const lock = host.getSnapshot().lockedWorkingMl;
   const rimRoundness = 74.123456789;
@@ -107,13 +110,13 @@ test('rounded Volume compensation survives Undo, Redo and reopening with its exa
   const { measurements, undoCount } = host.getSnapshot();
   expect(rounded.dimensions).toMatchObject({ rimMode: 'custom', rimAngle: -25, rimRoundness });
   expect(rounded.profile).toBe(start.profile);
-  expect(ratio(rounded)).toBeCloseTo(ratio(start), 14);
+  expect(finishedRatio(measurements)).toBeCloseTo(k, 10);
   expect(Math.abs(measurements.capacity.workingMl / lock - 1)).toBeLessThanOrEqual(1e-10);
   const thin = edit('wallThickness', 1);
   expect(thin.dimensions).toMatchObject({ thickness: 1, rimRoundness });
   expect(thin.profile).toBe(start.profile);
-  expect(ratio(thin)).toBeCloseTo(ratio(start), 14);
   const after = host.getSnapshot();
+  expect(finishedRatio(after.measurements)).toBeCloseTo(k, 10);
   expect(after).toMatchObject({ lockedWorkingMl: lock, undoCount: undoCount + 1 });
   expect(after.measurements.rim.radiusMm).toBeCloseTo(measurements.rim.radiusMm / 3, 10);
   expect(Math.abs(after.measurements.capacity.workingMl / lock - 1)).toBeLessThanOrEqual(1e-10);

@@ -25,7 +25,8 @@ function transport() {
       const anchors = design.profile?.editor?.anchors;
       const value = intent?.value ?? (run?.handle ? anchors?.[2].c2.y : anchors?.[0].y);
       const input = run?.inputs.findLast(i => Math.abs(i.value - value) < .0001);
-      const job = { requestId, inputSequence, value, phase, lockedWorkingMl, input: input?.time };
+      const job = { requestId, inputSequence, value, phase, lockedWorkingMl, input: input?.time,
+        dimensionLocks: ticket.dimensionLocks };
       physical.set(requestId, job);
       run?.jobs.push(job);
     },
@@ -93,6 +94,8 @@ function finish(name, end) {
   const samples = held.filter(f => f.job.input && f.frame);
   const locked = jobs.filter(job => job.lockedWorkingMl !== null);
   const shifted = locked.filter(job => job.lockedWorkingMl !== locked[0].lockedWorkingMl ||
+    Object.entries(locked[0].dimensionLocks ?? {}).some(([key, mm]) =>
+      job.dimensionLocks?.[key] !== mm || Math.abs(job[key] - mm) > 1e-6) ||
     (job.volume != null && Math.abs(job.volume - job.lockedWorkingMl) > job.lockedWorkingMl * 1e-10));
   const result = {
     inputs: inputs.length, jobs: jobs.length, replies, draws: held.length, hz: round(1000 * held.length / (end - start)),
@@ -254,6 +257,22 @@ async function runProbe() {
     // case. Releasing heavy work can replace the occupied worker.
     report.workers = workers;
     if (!baseline) {
+      for (const axis of ['Height', 'Diameter']) {
+        await open(project(growthDesign('waist'), 'technical'));
+        setControl('volume', 220);
+        await ready();
+        const id = axis.toLowerCase(), start = number(id);
+        find('[aria-label="Lock ' + axis + '"]').click();
+        select('Lock Volume');
+        await ready();
+        await sustain('hold' + axis + 'AndVolume', 'thickness', i => 3.4 + i / 50);
+        check(find('#' + id).disabled && number(id) === start && number('volume') === 220,
+          'Lost ' + axis + ' or Volume during thickness scrub');
+        button('Undo').click();
+        await ready();
+        check(number('thickness') === 3 && number(id) === start && number('volume') === 220,
+          'Locked thickness scrub Undo');
+      }
       for (const mode of ['surface', 'technical', 'wireframe']) {
         await open(project(cylinder, mode));
         const initial = number('volume');

@@ -1,7 +1,7 @@
 import { immutableGeometrySnapshot, equalSnapshot } from '../domain/geometryOwnership';
 import { MEASUREMENT_VERSION } from '../domain/physicalMeasurements';
 import { MAX_EVALUATIONS, RELATIVE_PRECISION } from '../domain/capacitySearch';
-import { isWareIdentifier } from '../utils/wareDocument';
+import { isWareIdentifier, validDimensionLocks } from '../utils/wareDocument';
 import { LENGTH_POLICY, validDimensions, positive } from '../domain/sizingVerification';
 import { verifiedResult } from './verifyReply';
 import { ownSource } from './ownedSource';
@@ -12,7 +12,7 @@ export const PROTOCOL_VERSION = 2;
 export const POLICY = immutableGeometrySnapshot({
   engine: 'manifold-3d@4.0.0', construction: 5, display: 1, sampling: 1, provenance: 1,
   validation: 1, classifier: 3, integrator: 1, derivation: 1,
-  measurement: MEASUREMENT_VERSION, solver: 5, units: { length: 'mm', volume: 'mL' },
+  measurement: MEASUREMENT_VERSION, solver: 6, units: { length: 'mm', volume: 'mL' },
   precision: 'binary64', lengthTolerance: LENGTH_POLICY, volumeTolerance: RELATIVE_PRECISION
 });
 
@@ -49,7 +49,7 @@ export function createJob(input, fields = {}) {
     generation = 1, session = 'isolated', lifetime = 1, epoch = 1, context = 'current',
     publicationRevision = 1, geometryRevision = 1, sourceRevision = 1,
     transactionId = 1, inputSequence = 1, modelSequence = 0, requestId = 1,
-    operation = 'measure', intent = null, phase = 'final', lockedWorkingMl = null,
+    operation = 'measure', intent = null, phase = 'final', lockedWorkingMl = null, draftFromDefault = false,
     geometryOptions = {}, maxEvaluations = MAX_EVALUATIONS,
     // Ordinary editable profiles can drain on the warm worker. Reserve
     // immediate retirement for known dense input, with a bounded grace
@@ -62,7 +62,7 @@ export function createJob(input, fields = {}) {
     sourceKind: profile.kind, interpretation: interpret(profile), precedence: precedence(profile),
     dimensions, preserveProfileProportions: preferences?.preserveProfileProportions ?? false,
     geometryOptions, maxEvaluations, transactionId, inputSequence, modelSequence, requestId,
-    operation, intent, phase, lockedWorkingMl
+    operation, intent, phase, lockedWorkingMl, dimensionLocks: design.dimensionLocks, draftFromDefault
   });
   // The accepting host may already have measured this exact publication.
   // This local evidence is never posted as a substitute for computation.
@@ -79,7 +79,7 @@ function validIntent(t) {
     sequence(intent.physicalRequestId) && intent.physicalRequestId > 0 && intent.physicalRequestId < t.requestId &&
     validDisplaySpec(intent.spec);
   if (operation === 'measure' || operation === 'draft') return intent === null;
-  if (operation === 'apply') return t.lockedWorkingMl === null ? intent === null :
+  if (operation === 'apply') return t.lockedWorkingMl === null && !t.dimensionLocks ? intent === null :
     positive(intent?.proposedSize?.height) && positive(intent.proposedSize.diameter);
   if (!record(intent)) return false;
   if (operation === 'solve') return t.lockedWorkingMl === null &&
@@ -102,6 +102,8 @@ export function validateJob(job) {
     ['default', 'bezier', 'sampled'].includes(p.kind) && t.sourceKind === p.kind &&
     t.interpretation === interpret(p) && t.precedence === precedence(p) &&
     validDimensions(t.dimensions) && equalSnapshot(t.dimensions, d.dimensions) &&
+    validDimensionLocks(t.dimensionLocks) && equalSnapshot(t.dimensionLocks, d.dimensionLocks) &&
+    (!t.dimensionLocks || t.interpretation !== 'legacy-custom') && typeof t.draftFromDefault === 'boolean' &&
     typeof t.preserveProfileProportions === 'boolean' &&
     t.preserveProfileProportions === (d.preferences?.preserveProfileProportions ?? false) &&
     (t.lockedWorkingMl === null || positive(t.lockedWorkingMl)) &&

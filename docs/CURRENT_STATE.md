@@ -3,37 +3,37 @@
 Updated **22 December 2026**. Start here, verify Git, then consult the
 [documentation index](README.md). The root handover is historical.
 
-## Stage 3b.2.1 checkpoint · owner accepted
+## Stage 3b.3 checkpoint · owner accepted
 
-The owner accepted the [rim refinements](STAGE_2C2B3B21_RIM_INTERACTION.md)
-after visual and interaction review on 22 December 2026, including percentage
-roundness and its relationship with thickness and termination angle.
-This checkpoint on `feature/ordered-profile-geometry` follows Stage 3b.2
-at `2365384`, covering
-[numerical controls and current proportions](STAGE_2C2B3B2_NUMERICAL_CONTROLS.md)
-and [scrubbing and physical rim corrections](STAGE_2C2B3B2_RIM_ROUNDNESS.md).
+The owner accepted [Dimensional locks and Volume reliability](STAGE_2C2B3B3_DIMENSIONAL_LOCKS.md)
+after visual and interaction review on 22 December 2026. This checkpoint on
+`feature/ordered-profile-geometry` follows the
+[Stage 3b.2.1 rim checkpoint](STAGE_2C2B3B21_RIM_INTERACTION.md) at `7b12496`.
+The local rollback branch for this checkpoint is `backup/ware-before-3c`.
 
-- The initial generated cup offers Normal, Horizontal and Custom. Roundness
-  is 0–100% with a derived physical radius. Thickness changes preserve the
-  percentage. The selected angle orients the remaining flat. At 100% the
-  flat disappears and the saved angle no longer lowers the rim.
-- Scrubbing moves 0.5 percentage points/px or 0.05 with Option/Alt. Verified
-  stops can narrow the range at either end, including under Volume lock.
-- Ware v3 saves percentage designs. Compatible old radii convert on Open.
-  Legacy inclined cuts retain their position until a rim or thickness edit.
-  Upgrades save to a separate file.
-- **Known migration issue.** If a legacy generated cup already exceeded
-  floor clearance, conversion can leave the section unavailable. The
-  [stage report](STAGE_2C2B3B21_RIM_INTERACTION.md#legacy-floor-clearance)
-  records the reproduction.
-- Chrome verified startup, angle sweeps, physical dimensions and capacity,
-  stops, modifiers, release, Escape, Undo/Redo, Volume lock and Save As/Open.
-- The checkpoint rerun passed 312 focused tests in 19 suites and 1,394 tests
-  in 72 full suites with one optional reference skipped. Lint, build, diff and link
-  checks passed with existing warnings. Each 3D mode showed 71 distinct
-  full-quality sections per 72 scrub inputs. The dense bowl remains slow.
-- Further work awaits owner direction. Stage 3b.3 has not started.
-  No merge, deployment or Geometry Lab changes.
+The next development stage is **Stage 3c — Professional Profile Drawing Tools**.
+Work has not started.
+
+- Height and Diameter padlocks store full-precision finished measurements
+  per design in Ware v3. Volume lock remains session-only. With proportions
+  off, locking one dimension and Volume lets the other dimension compensate
+  in the live profile preview. Apply confirms the resize as one edit.
+- Earlier strict v3 readers cannot open files with the new lock field.
+  Legacy profiles without verified physical extents keep nominal controls.
+- A synthetic 192-point vessel exposed an early Volume rejection. Nearby
+  edits now verify. The 1000 mL target still crosses a wetted-surface
+  boundary on this fixture. The original owner profile was unavailable.
+- The checkpoint rerun passed 364 focused tests in 23 suites and 1,411
+  tests in 75 full suites with one optional local reference skipped.
+  Changed-file lint, production build, diff and link checks passed with
+  existing warnings. Pre-review Chrome checks passed 51 workflow steps
+  including the 220 mL café cup. See the report for timing.
+- The dense bowl remains slow. The existing
+  [legacy floor clearance issue](STAGE_2C2B3B21_RIM_INTERACTION.md#legacy-floor-clearance)
+  remains open. The independent Geometry Lab is unchanged.
+
+## Preserved work
+
 - The tag `ware-manifold-integration` and local branch
   `backup/ware-3b-before-3b1` retain Stage 3b at `73956b6`.
 - Existing work outside this stage remains in the root `README.md` and

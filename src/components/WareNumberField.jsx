@@ -11,7 +11,7 @@ const decimal = text => /^[+-]?(?:\d+\.?\d*|\.\d+)$/.test(text.trim()) ? Number(
 export default function WareNumberField({
   id, label, unit, value, min, max, step = 1, smallStep = step / 10, largeStep = step * 10,
   unitsPerPixel = 1, scrubMin = min, scrubMax, rejectOutOfRange = false, resetValue, disabled = false, confirming = false,
-  onChange, onInteractionStart, onInteractionEnd, onInvalid
+  onChange, onInteractionStart, onInteractionEnd, onInvalid, lock
 }) {
   const input = useRef(null);
   const pointer = useRef(null);
@@ -160,6 +160,16 @@ export default function WareNumberField({
         onDoubleClick={() => { if (resettable) { clearText(); submit(resetValue); } }}>
         {label}
       </label>
+      {lock && <button type="button" className="dimension-lock" aria-label={'Lock ' + lock.name}
+        title={(lock.held ? 'Unlock ' : 'Lock ') + lock.name} aria-pressed={lock.held}
+        disabled={lock.disabled} onClick={lock.toggle}>
+        <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor"
+          strokeWidth="1.4" strokeLinecap="round" aria-hidden="true">
+          <rect x="3" y="7" width="10" height="7.5" rx="1.3" />
+          <path d={lock.held ? 'M5 7V5a3 3 0 0 1 6 0v2' : 'M5 7V4.6a3 3 0 0 1 6 0'} />
+          <path d="M8 10v1.5" />
+        </svg>
+      </button>}
       <div className="ware-number-box" onPointerDown={down} onPointerMove={move}
         onPointerUp={up} onPointerCancel={up} onLostPointerCapture={up}>
         <NumberField.Input ref={input} role="spinbutton" aria-label={label + ' (' + unit + ')'}

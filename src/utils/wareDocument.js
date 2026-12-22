@@ -16,8 +16,8 @@ const hasTermination = dimensions => rimKeys.some(key => key in dimensions);
 // Other designs can keep their original radius and source records.
 export function versionDocument(doc) {
   let version = doc.version;
-  for (const { dimensions } of Object.values(doc.designs)) {
-    if ('rimRoundness' in dimensions) version = WARE_VERSION;
+  for (const { dimensions, dimensionLocks } of Object.values(doc.designs)) {
+    if ('rimRoundness' in dimensions || dimensionLocks) version = WARE_VERSION;
     else if (hasTermination(dimensions)) version = Math.max(version, 2);
   }
   return version === doc.version ? doc : { ...doc, version };
@@ -34,6 +34,14 @@ const number = (value, min, max = Infinity) => typeof value === 'number' && Numb
 const keys = (value, allowed) => { if (!object(value) || Object.keys(value).some(k => !allowed.includes(k))) fail('unknown field'); };
 const identifier = value => typeof value === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(value) && !['__proto__', 'constructor', 'prototype'].includes(value);
 export { identifier as isWareIdentifier, id as createWareId };
+
+// Omission means unlocked. Only the two full-precision physical references
+// belong to the design, never a measurement packet or a transient Volume lock.
+export function validDimensionLocks(locks) {
+  return locks === undefined || (object(locks) && Object.keys(locks).length > 0 &&
+    Object.entries(locks).every(([axis, mm]) =>
+      (axis === 'height' || axis === 'diameter') && Number.isFinite(mm) && mm > 0));
+}
 const pointsValid = points => Array.isArray(points) && points.length >= 2 && points.length <= MAX_PROFILE_SOURCE_POINTS &&
   points.every(p => object(p) && number(p.x, 0) && number(p.y, 0)) &&
   Math.max(...points.map(p => p.x)) > Math.min(...points.map(p => p.x)) &&
@@ -105,7 +113,11 @@ export function validateDocument(doc) {
   if (!object(doc.designs) || !Object.keys(doc.designs).length || !Array.isArray(doc.placements) || !doc.placements.length) fail('designs or placements');
   Object.entries(doc.designs).forEach(([key,d]) => {
     if (!identifier(key) || !object(d) || key !== d.id) fail('design identity');
-    keys(d,['id','profile','dimensions','material','preferences']);
+    keys(d,['id','profile','dimensions','material','preferences','dimensionLocks']);
+    if (!validDimensionLocks(d.dimensionLocks) || (d.dimensionLocks &&
+        (doc.version < 3 || (d.profile?.kind !== 'default' && d.profile?.sectionKind !== 'complete-exterior')))) {
+      fail('dimension locks');
+    }
     keys(d.preferences,['mirror','lockRight','preserveProfileProportions']);
     keys(d.material,['opacity','metalness','roughness','flatShading']);
     validateParameters(d.dimensions); validateSource(d.profile);
@@ -149,7 +161,8 @@ function stateFromValidatedDocument(document) {
     delete state.rimRadius;
     state.rimRoundness = d.dimensions.rimRoundness;
   }
-  return { ...state, ...terminationFields(d.dimensions), sectionKind:s.sectionKind, document };
+  return { ...state, ...terminationFields(d.dimensions), ...(d.dimensionLocks && { dimensionLocks: clone(d.dimensionLocks) }),
+    sectionKind:s.sectionKind, document };
 }
 const editorCoordinates = editor => editor && ({ mirror:editor.mirror, lockRight:editor.lockRight, anchors:editor.anchors.map(({id, ...point}) => point) });
 
@@ -173,6 +186,10 @@ export function updateDocument(previous, state) {
   if (source.legacySamples) source.conflict = !profilesAgree(source.legacySamples, source.editor, state.height, state.diameter);
   doc.designs[designId] = { ...doc.designs[designId], id:designId, profile:source, dimensions:persisted.dimensions,
     material:persisted.material, preferences:{mirror:state.mirror,lockRight:state.lockRight,preserveProfileProportions:state.preserveProfileProportions} };
+  if ('dimensionLocks' in state) {
+    if (state.dimensionLocks === undefined) delete doc.designs[designId].dimensionLocks;
+    else doc.designs[designId].dimensionLocks = clone(state.dimensionLocks);
+  }
   doc.workspace.view=persisted.view; doc.workspace.theme=persisted.theme;
   return validateDocument(versionDocument(doc));
 }

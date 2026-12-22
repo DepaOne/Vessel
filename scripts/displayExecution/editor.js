@@ -1,6 +1,6 @@
 import { growthDesign } from '../../src/testFixtures/ordered/growthProfiles';
 import { equalSnapshot } from '../../src/domain/geometryOwnership';
-import { frame, waitFor, ready, check, button, project, open, number, select } from './studio';
+import { frame, waitFor, ready, check, button, project, open, save, number, select, setControl } from './studio';
 
 const find = selector => document.querySelector(selector);
 const drawing = () => find('.editor-canvas');
@@ -26,7 +26,7 @@ async function edit() {
 
 // Send mouse positions through the actual SVG transform and window listeners.
 // The last move deliberately has no intervening React tick before release.
-async function draw(target, x, y, moveTo) {
+async function draw(target, x, y, moveTo, whileHeld) {
   const transform = drawing().getScreenCTM();
   function at(node, type, x, y) {
     const p = new DOMPoint(x, y).matrixTransform(transform);
@@ -36,6 +36,7 @@ async function draw(target, x, y, moveTo) {
   await frame();
   await frame();
   if (moveTo) at(window, 'mousemove', ...moveTo);
+  if (whileHeld) await whileHeld();
   at(window, 'mouseup', ...(moveTo || [x, y]));
   await frame();
 }
@@ -132,4 +133,57 @@ export async function lockedCheck({ state }) {
   await ready();
   check(equalSnapshot(state(), original), 'Compensation undo');
   return { proposal, ...applied };
+}
+
+export async function cafeCheck({ state, toggleAxis }) {
+  const cup = growthDesign('waist');
+  await open(project(cup));
+  setControl('volume', 220);
+  await ready();
+  await toggleAxis('Height', true);
+  select('Lock Volume');
+  await ready();
+  const original = state();
+  check(original.volume === 220 && original.readout.includes('244.4 mL'), 'Expected a 220 mL cup at 90%');
+  await edit();
+  await drag(find('.editor-canvas .handle'), 2, 1);
+  button('Cancel').click();
+  await ready();
+  check(equalSnapshot(state(), original), 'Cancelled shoulder edit moved the cup');
+
+  const canvas = await edit();
+  const anchors = () => points().map(p => [p.getAttribute('cx'), p.getAttribute('cy')]);
+  const start = anchors(), revision = preview().dataset.revision;
+  const handle = find('.editor-canvas .handle');
+  const x = +handle.getAttribute('cx'), y = +handle.getAttribute('cy');
+  let live;
+  await draw(handle, x, y, [x + 4, y + 1], async () => {
+    await waitFor(() => preview().dataset.revision && preview().dataset.revision !== revision, 'live locked draft');
+    await settled();
+    live = readout();
+    check(preview().querySelector('canvas') === canvas && equalSnapshot(anchors(), start) &&
+      Math.abs(+handle.getAttribute('cx') - x - 4) < .5, 'Resized the drawing under the cursor');
+    check(previewNumber('mL') === 220 && live.includes(original.height.toFixed(1) + ' mm high') &&
+      !live.includes(original.diameter.toFixed(1) + ' mm wide'), 'No live Diameter compensation');
+  });
+  await settled();
+  const editedX = +handle.getAttribute('cx');
+  button('Apply profile').click();
+  await waitFor(() => !find('.apply-profile')?.disabled && find('.preview-stale')?.textContent.includes('Resize'),
+    'compensated cup proposal');
+  button('Confirm resized profile').click();
+  await ready();
+  const applied = state();
+  check(applied.height === original.height && applied.volume === 220 && applied.diameter !== original.diameter &&
+    live.includes(applied.diameter.toFixed(1) + ' mm wide'), 'Applied cup differs from the live preview');
+  const file = await save(), saved = file.designs[file.placements[0].designId];
+  check(saved.profile.editor.anchors[2].c2.x === editedX &&
+    equalSnapshot(saved.profile.editor.segments, cup.profile.editor.segments), 'Compensation changed the drawn source');
+  history('Undo').click();
+  await ready();
+  check(equalSnapshot(state(), original) && find('#height').disabled, 'Cup Undo lost the locks or dimensions');
+  history('Redo').click();
+  await ready();
+  check(equalSnapshot(state(), applied), 'Cup Redo lost compensation');
+  return { initialDiameter: original.diameter, live, ...applied };
 }

@@ -20,6 +20,38 @@
   user-select: none;
 }
 
+.ware-number:has(.dimension-lock) {
+  grid-template-columns: 1fr 24px min(52%, var(--number-width));
+  column-gap: 5px;
+}
+
+.controls .dimension-lock {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: var(--number-height);
+  border: 0;
+  padding: 0;
+  color: var(--number-muted);
+}
+
+.controls .dimension-lock:hover,
+.controls .dimension-lock[aria-pressed="true"] {
+  background: var(--number-active);
+  color: var(--text);
+}
+
+.controls .dimension-lock:disabled {
+  cursor: default;
+}
+
+.ware-number .dimension-lock[aria-pressed="true"] + .ware-number-box,
+.ware-number .dimension-lock[aria-pressed="true"] + .ware-number-box input {
+  opacity: 1;
+  color: var(--text);
+  -webkit-text-fill-color: currentColor;
+}
+
 .ware-number-box {
   display: grid;
   grid-template-columns: minmax(0, 1fr) var(--number-unit-width);

@@ -48,7 +48,12 @@ function inclinedRing({ height, diameter, thickness }, slope) {
 // The floor can limit a radius before the flat disappears. Return a true
 // percentage of full closure, leaving the unreachable part of the range
 // unavailable. An inclined face can move its inner contact up as r grows.
-export function defaultRoundnessLimit(d) {
+export function defaultRoundnessLimit(d, heldHeight) {
+  // With a rising cut and a fixed crest, construction height follows
+  // the angle. The inner tangent stays one radius below the held height.
+  if (heldHeight != null && d.rimMode === 'custom' && d.rimAngle < 0) {
+    d = { ...d, height: heldHeight, rimMode: 'normal' };
+  }
   const { thickness, height, diameter } = d;
   if (diameter <= 2 * thickness || height <= thickness) return 0;
   const room = floorRun(height, thickness);

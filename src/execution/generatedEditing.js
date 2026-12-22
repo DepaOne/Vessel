@@ -10,6 +10,8 @@ const fields = { height: 'height', diameter: 'diameter', wallThickness: 'thickne
   rimRadius: 'rimRadius', rimRoundness: 'rimRoundness', fillPercentage: 'fillLevel', targetUsableVolume: 'volume' };
 const axis = p => p === 'height' || p === 'diameter';
 const matches = (actual, target) => positive(actual) && Math.abs(actual - target) <= target * RELATIVE_PRECISION;
+const holdsSize = (material, fixed) => (fixed.height == null || matches(material.height, fixed.height)) &&
+  (fixed.diameter == null || matches(material.diameter, fixed.diameter));
 
 function defaultPlan(design, ticket) {
   const { parameter, value, rimRoundness } = ticket.intent;
@@ -29,8 +31,18 @@ function defaultPlan(design, ticket) {
     dimensions.rimRoundness = rimRoundness;
   }
   if (key === 'rimRoundness' || rimRoundness !== undefined) delete dimensions.rimRadius;
+  const fixed = { ...design.dimensionLocks };
+  if (axis(key)) {
+    if (fixed[key] != null && fixed[key] !== value) return { reason: 'incompatible-constraints' };
+    fixed[key] = value;
+  }
   const layout = defaultRimLayout(dimensions);
-  if (key === 'height') dimensions.height -= layout.rise;
+  // Height is measured at the crest. Only a change of rise needs a new
+  // construction height, so unrelated edits retain the exact starting pair.
+  if (key === 'height' || (fixed.height != null && layout.rise !== defaultRimLayout(design.dimensions).rise)) {
+    dimensions.height = fixed.height - layout.rise;
+    if (dimensions.height <= dimensions.thickness && key !== 'height') return { reason: 'rim-radius-wall-limit' };
+  }
   if (!validDimensions(dimensions)) return null;
   // New edits on the parallel generator require circular fillets, even
   // though old default files can still carry a taller elliptical cap.
@@ -38,9 +50,9 @@ function defaultPlan(design, ticket) {
       dimensions.rimRadius > dimensions.thickness / 2) return { reason: 'rim-radius-cap-limit' };
   const target = toggle ? null : key === 'volume' ? value : lock;
   const scale = x => ({ ...dimensions,
-    height: dimensions.height * (key === 'height' ? 1 : x),
-    diameter: dimensions.diameter * (key === 'diameter' ? 1 : x) });
-  return { target, dimensions, scale, key, toggle, layout };
+    height: dimensions.height * (fixed.height == null ? x : 1),
+    diameter: dimensions.diameter * (fixed.diameter == null ? x : 1) });
+  return { target, dimensions, scale, fixed, toggle, layout };
 }
 
 export function editGenerated(ticket, design, execution) {
@@ -52,41 +64,51 @@ export function editGenerated(ticket, design, execution) {
     evaluations++;
     return execution.evaluate(candidate).physicalMeasurements;
   };
-  let next = design, anchor = lock;
+  let next = design, anchor = lock, plan;
   if (design.profile.kind !== 'default') {
     // Untagged walls retain their historical sizing and explicit nominal basis.
+    if (design.dimensionLocks) return fail('incompatible-constraints');
     if (lock !== null || intent.parameter === 'lockVolume') return fail('legacy-volume-lock-unavailable');
     const result = editUnifiedDesign(design, intent, { maxEvaluations, currentProportions: true });
     if (!result.ok) return fail(result.reason);
     next = result.design;
     if (next.profile !== design.profile) return fail('legacy-conflict-changed');
   } else {
-    const plan = defaultPlan(design, ticket);
+    plan = defaultPlan(design, ticket);
     if (!plan) return fail('invalid-parameter-value');
     if (plan.reason) return fail(plan.reason);
     next = { ...design, dimensions: plan.dimensions };
-    if (plan.target != null) {
+    // With both axes fixed, only the requested edit can change capacity.
+    // Measure it once and accept it only if it already meets the target.
+    const fixed = plan.fixed;
+    if (plan.target != null && (fixed.height == null || fixed.diameter == null)) {
       const { thickness, height, diameter, rimRoundness } = plan.dimensions;
       const { slope, inner, outer, radius } = plan.layout;
       const clearance = !slope || rimRoundness > 0 ? 0.1 : 1e-7;
       const minHeight = Math.max(thickness + 1e-7, thickness + inner + clearance, outer + radius + 1e-7);
-      const minimum = Math.max(plan.key === 'height' ? 0 : minHeight / height,
-        plan.key === 'diameter' ? 0 : (2 * thickness + 0.2) / diameter);
+      const minimum = Math.max(fixed.height == null ? minHeight / height : 0,
+        fixed.diameter == null ? (2 * thickness + 0.2) / diameter : 0);
       const solution = searchScalar({
         target: plan.target, minimum, start: Math.max(1, minimum),
-        degree: plan.key === 'height' ? 2 : plan.key === 'diameter' ? 1 : 3,
+        degree: fixed.height != null ? 2 : fixed.diameter != null ? 1 : 3,
         maxEvaluations: maxEvaluations - 1,
         evaluate(x) {
           const dimensions = plan.scale(x);
           if (!validDimensions(dimensions)) return { available: false, status: 'unsupported' };
           const m = read({ ...design, dimensions });
-          return { available: m.material.available, status: 'unsupported', value: m.generated?.historicalWorkingMl };
+          return { available: m.material.available, status: 'unsupported', reason: m.material.reason,
+            value: m.generated?.historicalWorkingMl };
         }
       });
+      // A fixed-height cut can hit the floor before the first diameter
+      // trial. Keep its physical stop available to the pointer transaction.
+      if (solution.reason === 'unsupported-start' && design.dimensionLocks?.height != null) {
+        return fail(solution.failure.measurement.reason ?? solution.reason);
+      }
       if (!solution.ok) return fail(solution.reason);
       next.dimensions = plan.scale(solution.solution.x);
-      if (lock !== null) anchor = plan.target;
     }
+    if (lock !== null && plan.target != null) anchor = plan.target;
   }
   const measurements = read(next);
   const working = measurements.generated?.historicalWorkingMl;
@@ -94,6 +116,8 @@ export function editGenerated(ticket, design, execution) {
     if (measurements.material.reason === 'clamped-default-rim') return fail('rim-radius-wall-limit');
     return fail(measurements.material.reason || 'capacity-unavailable');
   }
+  if (plan && (!holdsSize(measurements.material, plan.fixed) ||
+      (plan.target != null && !matches(working, plan.target)))) return fail('incompatible-constraints');
   if (intent.parameter === 'lockVolume') anchor = intent.value ? lock ?? working : null;
   if (anchor !== null && !matches(working, anchor)) return fail('lock-mismatch');
   return { ok: true, stage: 'verified', reason: null, method: 'generated', design: next,
@@ -112,7 +136,8 @@ export function checkGenerated(job, result) {
   const lock = t.lockedWorkingMl;
   if (design.profile.kind === 'default') {
     const plan = defaultPlan(design, t);
-    if (!plan || plan.reason || !material.available || !equalSnapshot(preferences, design.preferences) ||
+    if (!plan || plan.reason || !material.available || !holdsSize(material, plan.fixed) ||
+        !equalSnapshot(preferences, design.preferences) ||
         d.rimRoundness !== plan.dimensions.rimRoundness || d.rimRadius !== plan.dimensions.rimRadius ||
         d.rimMode !== plan.dimensions.rimMode || d.rimAngle !== plan.dimensions.rimAngle ||
         !matches(material.height, d.height + plan.layout.rise) || material.diameter !== d.diameter) return false;
@@ -120,13 +145,14 @@ export function checkGenerated(job, result) {
     if (expectedLock !== result.lockedWorkingMl || (expectedLock !== null && !matches(working, expectedLock))) return false;
     if (plan.target === null) return equalSnapshot(d, plan.dimensions);
     if (!matches(working, plan.target)) return false;
-    if (!axis(parameter) && !matches(d.height / d.diameter, plan.dimensions.height / plan.dimensions.diameter)) return false;
-    return Object.keys(d).every(k => (axis(k) && k !== parameter) || d[k] === plan.dimensions[k]);
+    if (plan.fixed.height == null && plan.fixed.diameter == null &&
+        !matches(d.height / d.diameter, plan.dimensions.height / plan.dimensions.diameter)) return false;
+    return Object.keys(d).every(k => (axis(k) && plan.fixed[k] == null) || d[k] === plan.dimensions[k]);
   }
   const expected = parameter === 'preserveProfileProportions' ?
     { ...design.preferences, preserveProfileProportions: value } : design.preferences;
   const key = fields[parameter];
-  if (lock !== null || result.lockedWorkingMl !== null || !equalSnapshot(preferences, expected) ||
+  if (design.dimensionLocks || lock !== null || result.lockedWorkingMl !== null || !equalSnapshot(preferences, expected) ||
       d.rimMode !== design.dimensions.rimMode || d.rimAngle !== design.dimensions.rimAngle ||
       (!key && parameter !== 'preserveProfileProportions') || (key && d[key] !== value)) return false;
   if (parameter === 'preserveProfileProportions') return equalSnapshot(d, design.dimensions);
