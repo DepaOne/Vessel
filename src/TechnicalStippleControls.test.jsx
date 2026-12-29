@@ -42,10 +42,13 @@ test('Technical fill can follow stroke while stipple stays independent across vi
   expectFill('#092725');
   expectInk('#e6c133');
   fireEvent.click(match);
-  choose('Surface');
+  choose('Solid');
+  choose('Daylight');
+  expect(screen.queryByLabelText('Stroke Color')).toBeNull();
   expect(screen.queryByLabelText('Fill Color')).toBeNull();
   expect(screen.queryByLabelText('Stipple Color')).toBeNull();
   choose('Technical');
+  expect(screen.getByLabelText('Stroke Color')).toHaveValue('#092725');
   expect(screen.getByLabelText('Fill Color')).toHaveValue('#974412');
   expect(screen.getByLabelText('Stipple Color')).toHaveValue('#e6c133');
   expect(screen.getByRole('button', { name: 'Undo' })).toBeDisabled();

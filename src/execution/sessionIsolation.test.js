@@ -2,6 +2,7 @@
 import { createEditHost } from './editHost';
 import { createSyncTransport } from './syncTransport';
 import { readProject, validateDocument } from '../utils/wareDocument';
+import { defaultSolidOverrides, getSolidPiece, splitSolidPiece } from '../domain/solidAppearance';
 import { measurementDesign, sampleDesign, underside } from '../testFixtures/ordered/integrationProfiles';
 import originalFile from '../testFixtures/step0/default.json';
 
@@ -135,5 +136,134 @@ test('migration protection survives copies and failed opens, a pending destinati
   host.beginOpen().complete(orderedDocument());
   agree(false);
   expect(await saving).toEqual({ ok: false, reason: 'obsolete-session' });
+  host.dispose();
+});
+
+test('Solid converts only explicit percentage fields and preserves existing precision', () => {
+  for (const [grain, grainStrength] of [[0, 0], [1, .01], [100, 1], [125, 1.25], [300, 3]]) {
+    const piece = getSolidPiece({ finish: 'porcelain', customColor: '#aaaaaa', grain });
+    expect(piece).toEqual({ finish: 'porcelain', customColor: '#aaaaaa', grainStrength,
+      wheelMarks: 0, particleSize: .8, particleDensity: 0 });
+    expect(getSolidPiece(piece)).toEqual(piece);
+  }
+  expect(getSolidPiece(undefined, { grain: 300, wheelMarks: 44 })).toMatchObject({
+    grainStrength: 3, wheelMarks: 44, particleSize: .8, particleDensity: 0
+  });
+  const saved = { finish: 'charcoal', customColor: '#aaaaaa', grain: 110.00000000000001 };
+  const piece = getSolidPiece(saved);
+  expect(splitSolidPiece({ ...piece, particleDensity: 4 }, saved).solid).toBeUndefined();
+  expect(splitSolidPiece({ ...piece, finish: 'custom' }, saved).solid.grain).toBe(saved.grain);
+});
+
+test('v5 saves exact compatible settings and keeps one history entry for a complete recipe', async () => {
+  const host = createEditHost({ document: orderedDocument() });
+  const live = () => getSolidPiece(host.getSnapshot().design.material.solid, host.getSnapshot().solidOverrides);
+  function commit(piece) {
+    const { solid, overrides } = splitSolidPiece(piece, host.getSnapshot().design.material.solid);
+    expect(host.setSolidAppearance(solid, overrides)).toBe(true);
+    expect(live()).toEqual(piece);
+  }
+  const initial = { ...live(), grainStrength: 1.23456 };
+  commit(initial);
+  const terracotta = { ...initial, finish: 'custom', customColor: '#873521', grainStrength: 3, wheelMarks: 46.17578 };
+  commit(terracotta);
+  commit(terracotta);
+  expect(host.getSnapshot().undoCount).toBe(2);
+  host.undo();
+  expect(live()).toEqual(initial);
+  host.redo();
+  expect(live()).toEqual(terracotta);
+  commit({ ...terracotta, grainStrength: 6, particleSize: 1.8, particleDensity: 14 });
+  const { document } = await host.saveSnapshot();
+  expect(document.version).toBe(5);
+  expect(document.designs[host.getSnapshot().design.id].material.solid)
+    .toEqual({ finish: 'custom', customColor: '#873521', grain: 123.456 });
+  expect(host.beginOpen().complete(JSON.parse(JSON.stringify(document)))).toBe(true);
+  expect(live()).toEqual({ ...initial, finish: 'custom', customColor: '#873521' });
+  host.dispose();
+});
+
+test('temporary Solid edits keep old files unchanged and clear only on a successful Open', async () => {
+  const disk = orderedDocument();
+  disk.version = 4;
+  const host = createEditHost({ document: disk });
+  const accepted = host.document();
+  const overrides = { ...defaultSolidOverrides, particleSize: .05, particleDensity: 4 };
+  expect(host.setSolidAppearance(undefined, overrides)).toBe(true);
+  expect(host.getSnapshot()).toMatchObject({ solidOverrides: overrides, undoCount: 1, requiresSaveAs: false });
+  expect(host.document()).toBe(accepted);
+  host.undo();
+  expect(host.document()).toBe(accepted);
+  host.redo();
+  expect((await host.saveSnapshot()).document).toEqual(disk);
+  expect(host.beginOpen().complete(null)).toBe(false);
+  expect(host.getSnapshot().solidOverrides).toEqual(overrides);
+  expect(host.beginOpen().complete(disk)).toBe(true);
+  expect(host.getSnapshot()).toMatchObject({ solidOverrides: defaultSolidOverrides, undoCount: 0 });
+  host.dispose();
+});
+
+test('returning to a savable grain clears the override and Undo restores the exact earlier pair', async () => {
+  const host = createEditHost({ document: orderedDocument() });
+  const finish = { finish: 'porcelain', customColor: '#452318', grain: 98 };
+  const local = { grainStrength: 3, wheelMarks: 46.17578, particleSize: 1.8, particleDensity: 14 };
+  host.setSolidAppearance(finish, local);
+  const draft = host.beginDraft();
+  expect(host.setSolidAppearance(undefined, { ...local, grainStrength: 2.2 })).toBe(false);
+  expect(draft.change({ ...host.getSnapshot().design, profile: measurementDesign('flare', {}, true).profile })).toBe(true);
+  expect(draft.apply()).toBe(true);
+  expect(host.getSnapshot()).toMatchObject({ draft: null, undoCount: 2, solidOverrides: local });
+  const saved = { ...finish, grain: 200 };
+  const next = { ...local, grainStrength: null };
+  host.setSolidAppearance(saved, next);
+  const capture = await host.saveSnapshot();
+  expect(capture.design.material.solid).toEqual(saved);
+  expect(host.getSnapshot()).toMatchObject({ undoCount: 3, solidOverrides: next });
+  host.undo();
+  expect(host.getSnapshot()).toMatchObject({ undoCount: 2, solidOverrides: local, design: { material: { solid: finish } } });
+  host.redo();
+  expect(host.beginOpen().complete(capture.document)).toBe(true);
+  expect(host.getSnapshot()).toMatchObject({ solidOverrides: defaultSolidOverrides,
+    design: { material: { solid: saved } } });
+  host.dispose();
+});
+
+test('Solid upgrades protect the original Ware file and preserve inactive designs through reopen', async () => {
+  const disk = orderedDocument();
+  disk.version = 4;
+  disk.placements.push({ id: 'second', designId: 'inactive', x: 150, y: 0 });
+  const original = { name: 'source.json' };
+  const host = createEditHost({ document: disk });
+  expect(host.beginOpen().complete(disk, original)).toBe(true);
+  expect((await host.saveSnapshot(original)).document).toEqual(disk);
+  const solid = { finish: 'custom', customColor: '#873521', grain: 75 };
+  const overrides = { ...defaultSolidOverrides, grainStrength: 3, wheelMarks: 46.17578 };
+  expect(host.setSolidAppearance(solid, overrides)).toBe(true);
+  const id = host.getSnapshot().design.id;
+  expect(host.getSnapshot().requiresSaveAs).toBe(true);
+  expect((await host.saveSnapshot()).reason).toBe('save-as-required');
+  expect((await host.saveSnapshot(original)).reason).toBe('protected-original');
+  const copy = await host.saveSnapshot({ name: 'copy.json', isSameEntry: async () => false });
+  expect(copy.document.version).toBe(5);
+  expect(copy.document.designs.inactive).toEqual(disk.designs.inactive);
+  expect(copy.document.designs[id].material).toEqual({ ...disk.designs[id].material, solid });
+  expect(host.getSnapshot().solidOverrides).toEqual(overrides);
+  expect(JSON.stringify(copy.document)).not.toMatch(/solidOverrides|wheelMarks|grainStrength|particleSize|particleDensity/);
+  expect(disk.designs[id].material).not.toHaveProperty('solid');
+
+  const reopened = JSON.parse(JSON.stringify(copy.document));
+  reopened.workspace.activePlacementId = 'second';
+  expect(host.beginOpen().complete(reopened)).toBe(true);
+  expect(host.getSnapshot().solidOverrides).toEqual(defaultSolidOverrides);
+  expect(host.getSnapshot()).toMatchObject({ requiresSaveAs: false, undoCount: 0, design: disk.designs.inactive });
+  const other = { ...solid, finish: 'charcoal', customColor: '#354154' };
+  host.setSolidAppearance(other);
+  const saved = await host.saveSnapshot();
+  expect(saved.document.designs[id]).toEqual(copy.document.designs[id]);
+  expect(saved.document.designs.inactive.material.solid).toEqual(other);
+  host.undo();
+  expect(host.document().designs).toEqual(reopened.designs);
+  host.redo();
+  expect(host.document()).toEqual(saved.document);
   host.dispose();
 });

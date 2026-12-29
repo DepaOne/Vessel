@@ -5,6 +5,7 @@ import { prepareDerivedGeometry } from './derivedGeometryAdapter';
 import { applyRoughness } from './displayTreatments';
 import { displayBasis, displayPlan, validDisplaySpec } from './displayValidation';
 import { latheEdges } from './latheEdges';
+import { cavityStrength, insideSpan } from './solidMesh';
 
 export { displayPoints, displayRings, displayTransfers, validDisplaySpec, validateDisplay } from './displayValidation';
 
@@ -126,6 +127,7 @@ function prepare(result, { mode, quality, roughness }) {
   };
   if (mode === 'section') return { ...section, sectors: 0 };
   if (result.construction === 'growth' && kind === 'material') paths = paths.map(creasePath);
+  if (mode === 'surface') section.solidSpan = insideSpan(paths[0], adapted.boundary, cavityStrength(m));
   const meshRings = paths.map(path => path.length);
   const plan = displayPlan(meshRings.reduce((n, count) => n + count, 0), spec);
   if (!plan) return failure('display-limit');

@@ -92,7 +92,9 @@ export function number(id) {
 export function scrub(node) {
   const parameter = { thickness: 'wallThickness', volume: 'targetUsableVolume',
     fillLevel: 'fillPercentage', 'rim-angle': 'rimAngle' }[node.id] ?? node.id;
-  const sensitivity = unitsPerPixelByParameter[parameter];
+  const sensitivity = unitsPerPixelByParameter[parameter] ??
+    ({ 'solid-grain': .04, 'solid-particle-size': .015, 'solid-particle-density': .12,
+      'light-direction': 1, 'light-exposure': .02 })[parameter];
   check(sensitivity, 'Unknown scrub parameter ' + parameter);
   node.scrollIntoView({ block: 'center' });
   const rect = node.getBoundingClientRect();

@@ -23,6 +23,16 @@ export function createVesselScene(mount, onFrame, onDrawError) {
   let framing = null, configuration = null, presentation = null, raf = 0, disposed = false;
   const savedView = () => framing && ({ offset: camera.position.clone().sub(controls.target).toArray(),
     fitDistance: framing.distance, zoom: configuration.zoom, dimensions: { height: configuration.height, diameter: configuration.diameter } });
+  function reframe(saved, preserveVisualScale) {
+    // The shared camera helper frames around the origin. Keep the offset of
+    // a panned Solid view across resizes and live profile replacements.
+    const target = saved && controls.enablePan && controls.target.lengthSq() ? controls.target.clone() : null;
+    framing = configureVesselCamera(camera, controls, { ...configuration, savedView: saved, preserveVisualScale });
+    if (target) {
+      camera.position.add(target);
+      controls.target.copy(target);
+    }
+  }
   const runtime = {
     scene, camera, renderer, controls,
     setFraming(next) {
@@ -30,13 +40,15 @@ export function createVesselScene(mount, onFrame, onDrawError) {
       const saved = savedView();
       configuration = next;
       controls.maxPolarAngle = next.ordered ? Math.PI - .001 : Math.PI / 2;
-      framing = configureVesselCamera(camera, controls, { ...next, savedView: saved, preserveVisualScale: true });
+      reframe(saved, true);
       light.position.set(0, next.height, Math.max(next.height, next.diameter));
     },
     setPresentation(next) {
       if (presentation === next) return;
       if (presentation) { scene.remove(presentation.group); presentation.dispose(); }
       presentation = next;
+      scene.background = next?.solid?.background ?? null;
+      controls.enablePan = !!next?.solid;
       if (next) scene.add(next.group);
     },
     clearPresentation(previous) { if (presentation === previous) runtime.setPresentation(null); },
@@ -59,7 +71,7 @@ export function createVesselScene(mount, onFrame, onDrawError) {
     if (!width || !height) return;
     const saved = savedView();
     camera.aspect = width / height;
-    if (configuration) framing = configureVesselCamera(camera, controls, { ...configuration, savedView: saved });
+    if (configuration) reframe(saved, false);
     else camera.updateProjectionMatrix();
     renderer.setSize(width, height);
     presentation?.composer?.setSize(width, height);
@@ -72,7 +84,8 @@ export function createVesselScene(mount, onFrame, onDrawError) {
     controls.update();
     onFrame(camera, presentation);
     try {
-      if (presentation?.composer) presentation.composer.render();
+      if (presentation?.solid) presentation.solid.draw(renderer, scene, camera);
+      else if (presentation?.composer) presentation.composer.render();
       else renderer.render(scene, camera);
     } catch (error) {
       if (!onDrawError) throw error;

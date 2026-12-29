@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { insideWeights, meridianLengths } from './solidMesh';
 
 export function dimensionLabel(basis) {
   if (basis === 'authored-exterior') return 'Exterior';
@@ -13,6 +14,31 @@ function surface(positions, { x, y, z, radius }) {
   return geometry;
 }
 
+// Expand one validated span once per mesh. Appearance changes can then
+// reuse every buffer, including the final seam and both sides of creases.
+export function bindSolid(shape, stride, span, foot, rings = [stride], sectors) {
+  const { geometry, frame } = shape;
+  const weights = insideWeights(geometry.attributes.position.count, stride, span);
+  geometry.setAttribute('wareInside', new THREE.BufferAttribute(weights, 1));
+  const position = geometry.attributes.position;
+  const section = meridianLengths(position.array, rings, sectors ?? position.count / stride - 1);
+  geometry.setAttribute('wareSectionMM', new THREE.BufferAttribute(section, 1));
+  shape.solidMeta = { radius: frame.diameter / 2, height: frame.height,
+    bottom: geometry.boundingBox.min.y, foot, cavity: span?.cavity ?? 0 };
+  return shape;
+}
+
+function contactRadius({ profile, exteriorMinY, solidSpan, roughness }) {
+  // The full precision section is in construction mm. Its minimum is the
+  // certified material datum here, even if the rim overshoots the exterior.
+  if (!solidSpan || roughness) return 0;
+  let foot = 0;
+  for (let i = 0; i < profile.length; i += 2) {
+    if (profile[i + 1] === exteriorMinY) foot = Math.max(foot, profile[i]);
+  }
+  return foot;
+}
+
 export function vesselShape(geometry, edges, p) {
   const { min, max } = geometry.boundingBox;
   const frame = { height: max.y - min.y,
@@ -25,7 +51,7 @@ export function vesselShape(geometry, edges, p) {
     const bounds = new THREE.Box3(new THREE.Vector3(-r, b, -r), new THREE.Vector3(r, b + height, r));
     dimensions = { bounds, height, diameter, widestY: p.widestY - centerY, centerY: b + height / 2 };
   }
-  return { geometry, edges, frame, ordered: p.ordered, dimensions, centerY,
+  return { geometry, edges, frame, ordered: p.ordered, exteriorOnly: p.kind === 'exterior', dimensions, centerY,
     shaderScale: p.shaderScale ?? p.measurements, fillLine: p.ordered ? null : p.fillLine };
 }
 
@@ -40,5 +66,7 @@ export function bindDisplay(p) {
   const { minX, minY, minZ, maxX, maxY, maxZ } = p.bounds;
   geometry.boundingBox = new THREE.Box3(new THREE.Vector3(minX, minY, minZ), new THREE.Vector3(maxX, maxY, maxZ));
   const edges = p.edges ? surface(p.edges, p.edgeSphere) : null;
-  return vesselShape(geometry, edges, p);
+  const shape = vesselShape(geometry, edges, p);
+  return p.mode === 'surface' ? bindSolid(shape, p.meshRings[0], p.solidSpan, contactRadius(p),
+    p.roughness ? null : p.meshRings, p.sectors) : shape;
 }

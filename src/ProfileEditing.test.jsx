@@ -18,7 +18,7 @@ afterEach(() => jest.useRealTimers());
 
 test.each([
   ['Technical', 'technical', 'Technical', '3D'],
-  ['Solid', 'surface', 'Surface', '3D'],
+  ['Solid', 'surface', 'Solid', '3D'],
   ['Wireframe', 'wireframe', 'Wireframe', '3D'],
   ['Technical', 'technical', 'Technical', '2D']
 ])('Apply keeps %s (%s) selected as %s after editing from %s', (button, mode, radio, view) => {
@@ -26,12 +26,8 @@ test.each([
   const choose = name => fireEvent.click(screen.getByRole('radio', { name }));
   const click = name => fireEvent.click(screen.getByRole('button', { name }));
   const change = (name, value) => fireEvent.change(screen.getByRole('spinbutton', { name }), { target: { value } });
-  choose('Surface');
   change('Surface Roughness', '0.025');
-  change('Material Roughness', '0.35');
   change('Opacity', '0.65');
-  change('Metalness', '0.3');
-  fireEvent.click(screen.getByLabelText('Flat Shading'));
   choose('Technical');
   change('Stipple density', '7');
   change('Stipple contrast', '0.75');
@@ -41,10 +37,12 @@ test.each([
   if (view === '2D') choose('2D');
   click('Edit profile');
   click(button);
+  const roughness = mode === 'surface' ? 0 : 0.025;
   const appearance = {
-    renderMode: mode, roughness: 0.025, materialRoughness: 0.35, opacity: 0.65, metalness: 0.3, flatShading: true,
+    renderMode: mode, roughness, opacity: 0.65,
+    solid: { finish: 'porcelain', grainStrength: 1, particleSize: .8, particleDensity: 0 }, lighting: { preset: 'studio' },
     technicalStippleDensity: 7, technicalGrainIntensity: 0.75, technicalGrainScale: 2, technicalShadingStrength: 0,
-    display: { spec: { mode, roughness: 0.025 } }
+    display: { spec: { mode, roughness } }
   };
   expect(mockPreview).toMatchObject(appearance);
   click('Apply profile');
@@ -55,6 +53,86 @@ test.each([
   click('Undo');
   expect(screen.getByRole('button', { name: 'Undo' })).toBeDisabled();
   expect(mockPreview).toMatchObject(appearance);
+});
+
+test('Solid finish and profile edits undo independently while the scene keeps its lighting', () => {
+  const { container } = render(<App />);
+  const choose = name => fireEvent.click(screen.getByRole('radio', { name }));
+  const click = name => fireEvent.click(screen.getByRole('button', { name }));
+  const profile = () => screen.getByTestId('rendered-profile').textContent;
+  const expectSolid = finish => expect(mockPreview).toMatchObject({
+    renderMode: 'surface', solid: { finish }, lighting: { preset: 'gallery', shadows: false }
+  });
+  choose('Solid');
+  const original = profile();
+  choose('Red oxide');
+  choose('Gallery');
+  fireEvent.click(screen.getByText('Advanced'));
+  fireEvent.click(screen.getByLabelText('Ground shadows'));
+  expectSolid('red-oxide');
+  click('Edit profile');
+  expectSolid('red-oxide');
+  fireEvent.mouseDown(container.querySelectorAll('.anchor')[1], { button: 0 });
+  fireEvent.mouseUp(window);
+  click('Curve');
+  click('Apply profile');
+  const applied = profile();
+  expect(applied).not.toBe(original);
+  expectSolid('red-oxide');
+
+  click('Undo');
+  expect(profile()).toBe(original);
+  expectSolid('red-oxide');
+  click('Undo');
+  expectSolid('porcelain');
+  expect(screen.getByRole('radio', { name: 'Porcelain' })).toBeChecked();
+  expect(screen.getByRole('button', { name: 'Undo' })).toBeDisabled();
+  click('Redo');
+  expectSolid('red-oxide');
+  expect(screen.getByRole('radio', { name: 'Red oxide' })).toBeChecked();
+  expect(profile()).toBe(original);
+  click('Redo');
+  expectSolid('red-oxide');
+  expect(profile()).toBe(applied);
+  expect(screen.getByRole('radio', { name: 'Gallery' })).toBeChecked();
+});
+
+test.each([
+  ['Porcelain 01', { finish: 'porcelain', wheelMarks: 44 }, 197, -.1],
+  ['Terracotta 01', { finish: 'custom', customColor: '#873521', wheelMarks: 46.17578 }, 94.08594, -.49664]
+])('%s survives profile changes, undo and section switches', (name, finish, contrast, exposure) => {
+  const { container } = render(<App />);
+  const choose = name => fireEvent.click(screen.getByRole('radio', { name }));
+  const click = name => fireEvent.click(screen.getByRole('button', { name }));
+  const applied = () => expect(mockPreview).toMatchObject({
+    renderMode: 'surface', solid: { ...finish, grainStrength: 3, particleSize: .8, particleDensity: 0 },
+    lighting: { contrast, exposure, blurPx: .25 }
+  });
+  choose('Solid');
+  click(name);
+  applied();
+  const original = mockPreview.display.payload;
+  click(name);
+  expect(mockPreview.display.payload).toBe(original);
+  click('Edit profile');
+  applied();
+  fireEvent.mouseDown(container.querySelectorAll('.anchor')[1], { button: 0 });
+  fireEvent.mouseUp(window);
+  click('Curve');
+  click('Apply profile');
+  expect(mockPreview.display.payload).not.toBe(original);
+  applied();
+  click('Undo');
+  applied();
+  choose('2D');
+  choose('3D');
+  applied();
+  click('Undo');
+  expect(mockPreview.solid).toMatchObject({ finish: 'porcelain', customColor: '#6a8180', grainStrength: 1, wheelMarks: 0 });
+  expect(mockPreview.lighting).toMatchObject({ contrast, blurPx: .25 });
+  expect(screen.getByRole('button', { name: 'Undo' })).toBeDisabled();
+  click('Redo');
+  applied();
 });
 
 test('live draft is isolated, cancel restores the vessel, and applied curves can be reopened', () => {

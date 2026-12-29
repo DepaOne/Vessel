@@ -3,7 +3,8 @@ import { createOrderedLatheGeometry } from '../utils/orderedLatheGeometry';
 import { createCustomCupLatheProfile } from '../utils/customProfileCapacity';
 import { createDefaultCupProfile } from '../utils/defaultCupProfile';
 import { applyRoughness, finalSectors } from './displayTreatments';
-import { vesselShape } from './vesselBuffers';
+import { bindSolid, vesselShape } from './vesselBuffers';
+import { insideSpan } from './solidMesh';
 
 // Compatibility for direct callers of the original viewport. App and the
 // draft editor always supply a display, including explicit unavailability.
@@ -28,9 +29,21 @@ export function legacyVesselDisplay({ adapted, customProfile, height, diameter, 
   applyRoughness(geometry, roughness);
   geometry.computeBoundingBox();
   const edges = renderMode === 'surface' ? null : new THREE.EdgesGeometry(geometry, renderMode === 'technical' ? 18 : 1);
-  if (adapted) return vesselShape(geometry, edges, { ...adapted, fillLine: adapted.fillLine ?? fillLine });
+  if (adapted) {
+    const shape = vesselShape(geometry, edges, { ...adapted, fillLine: adapted.fillLine ?? fillLine });
+    // No physical certificate accompanies these direct callers. Use any
+    // explicit roles conservatively and omit the contact receiver.
+    const span = renderMode === 'surface' && adapted.boundary?.closed ?
+      insideSpan(profile, adapted.boundary, .45) : null;
+    return renderMode === 'surface' ? bindSolid(shape, points.length, span, 0, roughness ? null : [points.length], sectors) : shape;
+  }
   const widestY = points.reduce((widest, point) => point.x > widest.x ? point : widest, points[0]).y - frame.centerY;
-  return { geometry, edges, ordered, frame: { height, diameter }, centerY: frame.centerY, fillLine,
+  const shape = { geometry, edges, ordered, frame: { height, diameter }, centerY: frame.centerY, fillLine,
     dimensions: { height, diameter, bounds: geometry.boundingBox, widestY, centerY: 0 },
     shaderScale: { height, diameter } };
+  if (renderMode !== 'surface') return shape;
+  const span = !customProfile && thickness > 0 && thickness < Math.min(diameter / 2, height) ?
+    insideSpan(profile, null, 1) : null;
+  return bindSolid(shape, points.length, span, span && !roughness ? diameter / 2 : 0,
+    roughness ? null : [points.length], sectors);
 }

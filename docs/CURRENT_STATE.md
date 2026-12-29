@@ -1,32 +1,47 @@
 # Ware — development handover
 
-Updated **22 December 2026**. Start here, verify Git, then consult the
+Updated **29 December 2026**. Start here, verify Git, then consult the
 [documentation index](README.md). The root handover is historical.
+
+## Solid rendering, Porcelain 01 and Terracotta 01 · owner accepted
+
+The owner accepted the [Solid replacement and both presets](SOLID_RENDERING.md#terracotta-01)
+on 29 December 2026. The local checkpoint on `feature/ordered-profile-geometry`
+follows Stage 3c at `427f9ba`. It has not been pushed. Choose
+**3D → Appearance → Solid → Terracotta 01** for Custom colour `#873521`.
+The ordinary Terracotta swatch remains separate. Startup remains Wireframe.
+Recall leaves the camera alone. In **Advanced → Surface** try particle
+density 4. Both presets start at 3× strength, size 0.8 and density 0.
+
+Ware v5 saves finish and custom colour. It stores grain strength up to 2×
+as a percentage. Higher strengths up to 10×, particle size, density and
+wheel marks are per-piece session overrides with design undo. Scene
+lighting, tone and blur stay outside design history. Reopening restores
+saved values and clears session settings. Earlier readers cannot open
+v5 and an upgrade requires Save As.
+
+All 85 suites passed with 1,557 tests and one optional skip. The 260
+focused tests, lint, build, diff checks and 53 Chrome workflow steps
+passed. [Eight zero-density comparisons](SOLID_RENDERING.md#terracotta-verification)
+matched the previous shader byte for byte.
 
 ## Stage 3c checkpoint · owner accepted
 
 The owner accepted [Professional Profile Drawing and Precision Tools](STAGE_3C_PROFILE_DRAWING.md)
 on 22 December 2026 after visual and interaction review, including the final
-drawing and grid refinements. The checkpoint is on
-`feature/ordered-profile-geometry`. Its local rollback branch is
-`backup/ware-before-3d`.
+drawing and grid refinements. The local rollback branch
+`backup/ware-before-3d` remains at `427f9ba`.
 
 The next development milestone is **Stage 3d — Multiple Forms and Canvas
-Workspace**. Work has not started. Stop at the Stage 3c checkpoint.
+Workspace**. Work has not started. Wait for separate instructions.
 
 - The Profile Editor uses React, SVG and Ware's own curve and selection
   tools. **Fit grid to drawing** captures mirrored width, curve extrema and
   elevation once. Live grid edits keep the view fixed and reuse verified
   geometry. The Volume solver and Geometry Lab are unchanged.
-- Ware v4 stores new construction settings, anchor behaviour and displaced
+- Ware v4 introduced construction settings, anchor behaviour and displaced
   drawing datums. New designs retain the startup grid. Older grids without
-  an elevation rest at zero. Older projects still open. Upgrading invokes
-  Save As protection. Earlier readers cannot open v4.
-- Checkpoint validation passed 197 focused tests in 14 suites and 1,488
-  tests in 82 full suites with one optional reference skipped. Changed-file
-  ESLint, production build, diff and local link checks passed. Pre-acceptance
-  Chrome checks covered 52 workflow steps, native gestures and sustained
-  interaction. The report records existing warnings and timings.
+  an elevation rest at zero.
 
 ## Outstanding investigations
 
@@ -49,3 +64,4 @@ Workspace**. Work has not started. Stop at the Stage 3c checkpoint.
 - Existing work outside this stage remains in the root `README.md` and
   untracked `AGENTS.md`, `WARE_GEOMETRY_RD.md`,
   `docs/STAGE_2C1D1B_OFFSET_ENGINE_PROPOSAL.md` and `docs/Ware-UI-Study-01.html`.
+  The supplied `docs/Ware-Solid.md` brief also remains unchanged and untracked.

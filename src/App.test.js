@@ -33,18 +33,27 @@ jest.mock('./components/ProfileEditor', () => {
 
 const getNumberInput = label => screen.getByRole('spinbutton', { name: label });
 
-test('shows technical stipple controls only in Technical mode', () => {
+test('Solid replaces the surface controls and keeps Technical stipple separate', () => {
   render(<App />);
 
   fireEvent.click(screen.getByRole('radio', { name: 'Technical' }));
+  expect(screen.queryByRole('radiogroup', { name: 'Finish' })).toBeNull();
+  expect(screen.queryByRole('radiogroup', { name: 'Lighting' })).toBeNull();
   expect(screen.getAllByLabelText('Stipple contrast').length).toBeGreaterThan(0);
   expect(screen.getAllByLabelText('Stipple dot size').length).toBeGreaterThan(0);
   expect(screen.getAllByLabelText('Stipple density').length).toBeGreaterThan(0);
 
-  fireEvent.click(screen.getByRole('radio', { name: 'Surface' }));
-  expect(screen.queryAllByLabelText('Stipple contrast')).toHaveLength(0);
-  expect(screen.queryAllByLabelText('Stipple dot size')).toHaveLength(0);
-  expect(screen.queryAllByLabelText('Stipple density')).toHaveLength(0);
+  fireEvent.click(screen.getByRole('radio', { name: 'Solid' }));
+  expect(screen.getByRole('radio', { name: 'Porcelain' })).toBeChecked();
+  expect(screen.getByRole('radio', { name: 'Studio' })).toBeChecked();
+  fireEvent.click(screen.getByText('Advanced'));
+  expect(getNumberInput('Grain strength (×)')).toHaveValue('1');
+  expect(getNumberInput('Particle size')).toHaveValue('0.8');
+  expect(getNumberInput('Particle density')).toHaveValue('0');
+  for (const label of ['Stipple contrast', 'Stipple dot size', 'Stipple density', 'Surface Roughness',
+    'Material Roughness', 'Opacity', 'Metalness', 'Flat Shading', 'Stroke Color']) {
+    expect(screen.queryAllByLabelText(label)).toHaveLength(0);
+  }
 });
 
 test('links imported profile dimensions while preserving proportions by default', () => {

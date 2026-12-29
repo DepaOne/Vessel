@@ -39,6 +39,11 @@
   stroke-width: .75;
   vector-effect: non-scaling-stroke;
 }
+.vessel-viewport[data-solid-light="gallery"] .dimension-overlay {
+  --panel-border: #bdbcb8;
+  --text: #f2f1ed;
+  --app-bg: #252524;
+}
 .dimension-overlay text {
   fill: var(--text);
   font-family: 'HKGrotesk', sans-serif;

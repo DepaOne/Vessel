@@ -3,6 +3,9 @@ import './styles/theme.css';
 import './App.css';
 import SliderWithInput from './components/SliderWithInput';
 import WareNumberField from './components/WareNumberField';
+import SolidControls, { defaultLighting } from './components/SolidControls';
+import { defaultSolidAppearance, defaultSolidOverrides, getSolidAppearance, getSolidPiece,
+  splitSolidPiece } from './domain/solidAppearance';
 import { unitsPerPixelByParameter } from './components/numberScrubbing';
 import ContainerSVG from './components/ContainerSVG';
 import Cylinder from './components/Cylinder';
@@ -15,7 +18,7 @@ import { getDesignProfilePoints } from './domain/designProfile';
 import { createConstruction } from './domain/profileConstruction';
 import { roundnessPercent } from './domain/rimRoundness';
 import { canUndoDesign, canRedoDesign } from './domain/designHistory';
-import { updateDocument, validateDocument } from './utils/wareDocument';
+import { updateDocument, validateDocument, versionDocument } from './utils/wareDocument';
 import { exteriorBounds, validateExterior } from './utils/orderedExternalProfile';
 import { getDiameterForProfileHeight } from './utils/profileDimensions';
 
@@ -25,7 +28,7 @@ function newProject() {
   const height = 105.11, diameter = 118.57;
   return updateDocument(null, {
     height, diameter, thickness: 1, volume: 1000, fillLevel: 90, rimRoundness: 0,
-    construction: { ...createConstruction(), width: diameter, height },
+    construction: { ...createConstruction(), width: diameter, height }, solid: defaultSolidAppearance,
     activeView: '3D', zoom: 1, renderMode: 'wireframe', showFillLine: false, showDimensions: false,
     viewport: windowSize(), opacity: 0.8, metalness: 0.1, materialRoughness: 0.8, flatShading: false,
     mirror: true, lockRight: true, preserveProfileProportions: true,
@@ -111,9 +114,15 @@ function Studio({ host, snapshot }) {
   const [showFillLine, setShowFillLine] = useState(false);
   const [roughness, setRoughness] = useState(0);
   const [opacity, setOpacity] = useState(0.8);
-  const [metalness, setMetalness] = useState(0.1);
-  const [materialRoughness, setMaterialRoughness] = useState(0.8);
-  const [flatShading, setFlatShading] = useState(false);
+  const [lighting, setLighting] = useState(defaultLighting);
+  const [solidPreview, setSolidPreview] = useState(null);
+  const savedSolid = getSolidAppearance(design, host.document().workspace.theme.strokeColor);
+  const { solidOverrides = defaultSolidOverrides } = snapshot;
+  const solid = solidPreview ?? getSolidPiece(savedSolid, solidOverrides);
+  const showingSolid = activeView === '3D' && renderMode === 'surface';
+  // The shared roughness treatment displaces lathe vertices. Solid always
+  // shows the original surface, including when opened from Section.
+  const displayRoughness = (showingSolid || (isEditing && renderMode === 'surface')) ? 0 : roughness;
   const current = () => host.getSnapshot().session === sessionId;
   // A numerical field owns its raw input. Keep the last verified compensation visible
   // between samples, without feeding it back into the solver or history.
@@ -140,21 +149,49 @@ function Studio({ host, snapshot }) {
   const busy = snapshot.confirming;
   const appearance = { strokeColor, technicalFillColor, technicalStippleColor, zoom, renderMode, technicalGrainIntensity, technicalGrainScale,
     technicalStippleDensity, technicalShadingStrength, showFillLine, showDimensions,
-    onDimensionsChange: setShowDimensions, roughness, opacity, metalness, materialRoughness, flatShading };
+    onDimensionsChange: setShowDimensions, roughness: displayRoughness, opacity, solid, lighting };
 
   useLayoutEffect(() => {
-    if (!isEditing) host.setPresentation({ mode: activeView === '2D' ? 'section' : renderMode, roughness });
-  }, [host, activeView, renderMode, roughness, isEditing]);
+    if (!isEditing) host.setPresentation({ mode: activeView === '2D' ? 'section' : renderMode, roughness: displayRoughness });
+  }, [host, activeView, renderMode, displayRoughness, isEditing]);
+
+  function commitSolid(next, scene) {
+    if (!current() || isEditing) return;
+    setSolidPreview(null);
+    if (!next) return;
+    const { solid: material, overrides } = splitSolidPiece(next, savedSolid);
+    if (material || Object.keys(overrides).some(key => overrides[key] !== solidOverrides[key])) {
+      finishParameterTransaction();
+      if (!host.setSolidAppearance(material, overrides)) {
+        setNotice('Finish the pending edit first.');
+        return;
+      }
+      setNotice('');
+    }
+    // Reapply the scene even when the piece already matches the preset.
+    if (scene) setLighting(scene);
+  }
 
   function getProject() {
     const live = host.getSnapshot();
     if (!current() || live.draft || live.confirming || gesture.current) throw new Error('Finish editing before saving.');
     const project = host.document();
     const active = live.design;
-    const material = { opacity, metalness, roughness: materialRoughness, flatShading };
+    const material = { ...active.material, opacity };
     const view = { activeView, zoom, renderMode, showFillLine, showDimensions, viewport };
-    return validateDocument({ ...project, designs: { ...project.designs, [active.id]: { ...active, material } },
-      workspace: { ...project.workspace, view, theme: { strokeColor, pathStrokeColor } } });
+    const designs = { ...project.designs, [active.id]: { ...active, material } };
+    // Earlier files use the stroke as an implicit finish. Preserve that
+    // appearance in the save copy before replacing the shared stroke.
+    const original = project.workspace.theme.strokeColor;
+    if (strokeColor !== original) {
+      for (const piece of Object.values(designs)) {
+        if (piece.material.solid) continue;
+        const solid = getSolidAppearance(piece, original);
+        designs[piece.id] = { ...piece, material: { ...piece.material, solid } };
+      }
+    }
+    return validateDocument(versionDocument({ ...project, designs,
+      workspace: { ...project.workspace, view, theme: { strokeColor, pathStrokeColor } } }));
   }
 
   function loadProject(patch) {
@@ -169,15 +206,15 @@ function Studio({ host, snapshot }) {
     setShowDimensions(patch.showDimensions);
     setViewport(windowSize());
     setOpacity(patch.opacity);
-    setMetalness(patch.metalness);
-    setMaterialRoughness(patch.materialRoughness);
-    setFlatShading(patch.flatShading);
+    setSolidPreview(null);
+    setLighting(defaultLighting);
     setStrokeColor(patch.strokeColor);
     setPathStrokeColor(patch.pathStrokeColor);
     setFillColor('#ffffff');
     setMatchStroke(false);
     setTechnicalStippleColor('#000000');
-    host.setPresentation({ mode: patch.activeView === '2D' ? 'section' : patch.renderMode, roughness });
+    const mode = patch.activeView === '2D' ? 'section' : patch.renderMode;
+    host.setPresentation({ mode, roughness: mode === 'surface' ? 0 : roughness });
     host.measure();
     return true;
   }
@@ -265,7 +302,8 @@ function Studio({ host, snapshot }) {
       if (isEditing || host.getSnapshot().session !== sessionId) return;
       const target = e.target;
       if (target?.isContentEditable || target?.tagName === 'TEXTAREA' ||
-          (target?.tagName === 'INPUT' && target.type !== 'range')) return;
+          (target?.tagName === 'INPUT' && target.type !== 'range' &&
+           !target.matches('[name="solidFinish"], [name="solidLighting"], #ground-shadows'))) return;
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
         e.preventDefault();
         gesture.current = null;
@@ -494,7 +532,7 @@ function Studio({ host, snapshot }) {
                   <label>Render mode</label>
                   <div className="render-mode-options">
                     <label>
-                      <input type="radio" name="renderMode" checked={renderMode === 'surface'} onChange={() => setRenderMode('surface')} />Surface
+                      <input type="radio" name="renderMode" checked={renderMode === 'surface'} onChange={() => setRenderMode('surface')} />Solid
                     </label>
                     <label>
                       <input type="radio" name="renderMode" checked={renderMode === 'wireframe'} onChange={() => setRenderMode('wireframe')} />Wireframe
@@ -504,7 +542,9 @@ function Studio({ host, snapshot }) {
                     </label>
                   </div>
                 </div>
-                <SliderWithInput
+                {showingSolid ? <SolidControls solid={solid} lighting={lighting}
+                  onPreview={setSolidPreview} onCommit={commitSolid} onLightingChange={setLighting}
+                  disabled={busy || isEditing} /> : <SliderWithInput
                   id="opacity"
                   label="Opacity"
                   min={0.1}
@@ -512,7 +552,7 @@ function Studio({ host, snapshot }) {
                   step={0.05}
                   value={opacity}
                   onChange={setOpacity}
-                />
+                />}
                 {renderMode === 'technical' && (<>
                   <SliderWithInput
                     id="technicalGrainIntensity"
@@ -552,38 +592,8 @@ function Studio({ host, snapshot }) {
                   />
                   <p className="file-help">Density controls uniform marks; directional shading adds marks away from the virtual light. Set shading to 0 for a uniform surface. Dot size scales with the vessel; the same settings retain similar fineness across sizes.</p>
                 </>)}
-                {renderMode === 'surface' && (<>
-                  <SliderWithInput
-                    id="metalness"
-                    label="Metalness"
-                    min={0}
-                    max={1}
-                    step={0.05}
-                    value={metalness}
-                    onChange={setMetalness}
-                  />
-                  <SliderWithInput
-                    id="materialRoughness"
-                    label="Material Roughness"
-                    min={0}
-                    max={1}
-                    step={0.05}
-                    value={materialRoughness}
-                    onChange={setMaterialRoughness}
-                  />
-                  <div className="control-group">
-                    <label>
-                      <input
-                        type="checkbox"
-                        checked={flatShading}
-                        onChange={e => setFlatShading(e.target.checked)}
-                      />
-                      Flat Shading
-                    </label>
-                  </div>
-                </>)}
               </>)}
-              <SliderWithInput
+              {!showingSolid && <SliderWithInput
                 id="roughness"
                 label="Surface Roughness"
                 min={0}
@@ -591,8 +601,8 @@ function Studio({ host, snapshot }) {
                 step={0.005}
                 value={roughness}
                 onChange={setRoughness}
-              />
-              <div className="appearance-colors">
+              />}
+              {!showingSolid && <div className="appearance-colors">
                 <ColorPicker id="strokeColor" label="Stroke Color" value={strokeColor} onChange={setStrokeColor} />
                 {activeView === '3D' && renderMode === 'technical' && (<>
                   <ColorPicker id="technicalFillColor" label="Fill Color" value={technicalFillColor}
@@ -604,7 +614,7 @@ function Studio({ host, snapshot }) {
                       onChange={event => setMatchStroke(event.target.checked)} /> Match stroke</label>
                   </div>
                 </>)}
-              </div>
+              </div>}
             </section>
             <section className="inspector-section" aria-labelledby="section-viewport">
               <h2 id="section-viewport">Viewport</h2>

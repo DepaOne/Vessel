@@ -4,6 +4,7 @@ import { installTestGrowth } from '../testFixtures/installTestGrowth';
 import { growthDesign } from '../testFixtures/ordered/growthProfiles';
 import { readProject } from '../utils/wareDocument';
 import { createConstruction } from '../domain/profileConstruction';
+import { defaultSolidAppearance, defaultSolidOverrides } from '../domain/solidAppearance';
 import file from '../testFixtures/step0/default.json';
 
 const style = { mode: 'surface' };
@@ -58,6 +59,138 @@ test('reference-only Apply, Undo and Redo retain the verified view and locks wit
   checkReferences(undefined);
   expect(host.redo()).toBe(true);
   checkReferences(grid);
+  host.dispose();
+});
+
+test('finish, colour and grain use one history step per commit and never replace the verified display', () => {
+  const { host, jobs, finish, read } = delayed(cylinder, { document: readProject(file).document });
+  finish('display');
+  host.edit('lockVolume', true);
+  finish('generated-edit');
+  finish('display');
+  const before = read();
+  const red = { ...defaultSolidAppearance, finish: 'red-oxide' };
+  const custom = { ...red, finish: 'custom', customColor: '#7d90af' };
+  const grain = { ...custom, grain: 200 };
+  const verify = (solid, count) => {
+    expect(read().design.material).toEqual({ ...before.design.material, ...(solid && { solid }) });
+    expect(read().design.profile).toBe(before.design.profile);
+    expect(read().design.dimensions).toBe(before.design.dimensions);
+    expect(read().lockedWorkingMl).toBe(before.lockedWorkingMl);
+    expect(read().measurements).toBe(before.measurements);
+    expect(read().display).toBe(before.display);
+    expect(read().geometryRevision).toBe(before.geometryRevision);
+    expect(read().sourceRevision).toBe(before.sourceRevision);
+    expect(read().undoCount).toBe(before.undoCount + count);
+    expect(jobs).toHaveLength(0);
+  };
+  expect(host.setSolidAppearance({ ...red, exposure: 2 })).toBe(false);
+  verify(null, 0);
+  expect(host.setSolidAppearance(red)).toBe(true);
+  verify(red, 1);
+  expect(host.setSolidAppearance({ ...red })).toBe(true);
+  verify(red, 1);
+  host.setSolidAppearance(custom);
+  host.setSolidAppearance(grain);
+  verify(grain, 3);
+  host.undo();
+  verify(custom, 2);
+  host.undo();
+  verify(red, 1);
+  host.undo();
+  verify(null, 0);
+  host.redo();
+  verify(red, 1);
+  host.setSolidAppearance({ ...red, grain: 0 });
+  verify({ ...red, grain: 0 }, 2);
+  expect(read().redoCount).toBe(0);
+  host.dispose();
+});
+
+test('a Solid recipe and temporary piece edits share normal Undo without changing physical inputs', () => {
+  const { host, jobs, finish, read, next } = delayed(cylinder, { document: readProject(file).document });
+  finish('display');
+  const custom = { finish: 'custom', customColor: '#dadbe0', grain: 137 };
+  const porcelain = { ...custom, finish: 'porcelain' };
+  host.setSolidAppearance(custom);
+  const before = read();
+  const recipe = { ...defaultSolidOverrides, grainStrength: 3, wheelMarks: 44 };
+  expect(host.setSolidAppearance(porcelain, recipe)).toBe(true);
+  expect(host.setSolidAppearance({ ...porcelain }, { ...recipe })).toBe(true);
+  expect(read()).toMatchObject({ undoCount: 2, solidOverrides: recipe, design: { material: { solid: porcelain } } });
+  expect(read().display).toBe(before.display);
+  expect(read().measurements).toBe(before.measurements);
+  expect(read().design.profile).toBe(before.design.profile);
+  host.undo();
+  expect(read().design.material.solid).toEqual(custom);
+  expect(read().solidOverrides).toEqual(defaultSolidOverrides);
+  host.redo();
+  const active = read().design;
+  const local = { grainStrength: 10, wheelMarks: 100, particleSize: 4, particleDensity: 30 };
+  expect(host.setSolidAppearance(undefined, local)).toBe(true);
+  local.grainStrength = 2.8;
+  local.particleSize = .05;
+  expect(read().solidOverrides).toEqual({ grainStrength: 10, wheelMarks: 100, particleSize: 4, particleDensity: 30 });
+  expect(Object.isFrozen(read().solidOverrides)).toBe(true);
+  expect(read().design).toBe(active);
+  host.undo();
+  expect(read().solidOverrides).toEqual(recipe);
+  expect(read().design).toBe(active);
+  expect(jobs).toHaveLength(0);
+  host.edit('height', 73);
+  const edit = next('generated-edit');
+  expect(JSON.stringify(edit.job)).not.toMatch(/solidOverrides|wheelMarks|grainStrength|particleSize|particleDensity/);
+  edit.deliver();
+  finish('display');
+  expect(read()).toMatchObject({ solidOverrides: recipe, undoCount: 3, redoCount: 0 });
+  host.undo();
+  finish('measure');
+  finish('display');
+  expect(read().solidOverrides).toEqual(recipe);
+  host.undo();
+  expect(read()).toMatchObject({ undoCount: 1, design: { material: { solid: custom } },
+    solidOverrides: defaultSolidOverrides });
+  expect(jobs).toHaveLength(0);
+  host.dispose();
+});
+
+test('invalid Solid overrides reject the entire edit, including the saved finish', () => {
+  const { host, jobs, finish, read } = delayed();
+  finish('display');
+  const before = read();
+  for (const invalid of [null, {}, { grain: 300 }, { grainStrength: 2 }, { grainStrength: 10.00001 },
+    { grainStrength: NaN }, { grainStrength: '3' }, { particleSize: .04999 }, { particleSize: 4.00001 },
+    { particleSize: Infinity }, { particleDensity: -1 }, { particleDensity: 30.00001 }, { particleDensity: '4' },
+    { wheelMarks: -1 }, { wheelMarks: 100.01 }, { wheelMarks: '44' }, { wheelMarks: Infinity }, { haze: 10 }]) {
+    const overrides = invalid && Object.keys(invalid).length ? { ...defaultSolidOverrides, ...invalid } : invalid;
+    expect(host.setSolidAppearance(defaultSolidAppearance, overrides)).toBe(false);
+  }
+  expect(host.setSolidAppearance({ ...defaultSolidAppearance, grain: 300 }, defaultSolidOverrides)).toBe(false);
+  expect(read()).toEqual(before);
+  expect(jobs).toHaveLength(0);
+  host.dispose();
+});
+
+test('a Solid edit keeps in-flight measurements and buffers valid without requesting another job', () => {
+  const { host, jobs, finish, read } = delayed(cylinder, { document: readProject(file).document }, true);
+  const clay = { ...defaultSolidAppearance, finish: 'terracotta' };
+  expect(host.setSolidAppearance(clay)).toBe(true);
+  host.undo();
+  expect(jobs).toHaveLength(1);
+  finish('measure');
+  host.redo();
+  expect(jobs).toHaveLength(1);
+  finish('display');
+  expect(read()).toMatchObject({ pending: false, displayPending: false, error: null,
+    display: { freshness: 'current' }, design: { material: { solid: clay } } });
+  expect(read().display.measurements).toBe(read().measurements);
+  host.edit('height', 73);
+  expect(host.setSolidAppearance(defaultSolidAppearance)).toBe(true);
+  finish('generated-edit');
+  finish('display');
+  expect(read().design.dimensions.height).toBe(73);
+  expect(read().design.material.solid).toEqual(defaultSolidAppearance);
+  expect(jobs).toHaveLength(0);
   host.dispose();
 });
 

@@ -4,6 +4,7 @@ import { volumeBranchVessel } from '../../src/testFixtures/ordered/integrationPr
 import { equalSnapshot } from '../../src/domain/geometryOwnership';
 import { cafeCheck, drawingCheck, handleCheck, lockedCheck } from './editor';
 import { drawingToolsCheck } from './drawingTools';
+import { solidCheck } from './solid';
 import {
   mount, open, save, project, button, check, number, scrub, setControl, select, view, ready, send, waitFor
 } from './studio';
@@ -197,7 +198,7 @@ async function modes(canvas) {
   step = 'Camera and rendering';
   const physical = report.physical;
   const draws = {};
-  for (const label of ['Wireframe', 'Surface', 'Technical']) {
+  for (const label of ['Wireframe', 'Solid', 'Technical']) {
     await choose(label);
     check(view().querySelector('canvas') === canvas, 'Canvas replaced on mode change');
     checkDimensions();
@@ -680,6 +681,8 @@ async function run() {
     await rimStops();
     await dimensionLocks();
     await volumeRecovery();
+    step = 'Solid appearance';
+    report.steps.push({ id: step, ...await solidCheck(report, pixels) });
     if (window.location.hash !== '#smoke') {
       await repairs();
       for (const [name, exercise] of Object.entries({ drawingCheck, handleCheck, lockedCheck, cafeCheck, drawingToolsCheck })) {

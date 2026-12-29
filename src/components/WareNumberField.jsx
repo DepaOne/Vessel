@@ -11,7 +11,7 @@ const decimal = text => /^[+-]?(?:\d+\.?\d*|\.\d+)$/.test(text.trim()) ? Number(
 export default function WareNumberField({
   id, label, unit, value, min, max, step = 1, smallStep = step / 10, largeStep = step * 10,
   unitsPerPixel = 1, scrubMin = min, scrubMax, rejectOutOfRange = false, resetValue, disabled = false, confirming = false,
-  onChange, onInteractionStart, onInteractionEnd, onInvalid, lock
+  onChange, onInteractionStart, onInteractionEnd, onInvalid, lock, previewEntry = false
 }) {
   const input = useRef(null);
   const pointer = useRef(null);
@@ -69,12 +69,27 @@ export default function WareNumberField({
     onChange(next);
   }
 
+  function type(event) {
+    event.preventBaseUIHandler();
+    const raw = event.target.value;
+    // Cheap presentation controls can preview typing as a single gesture.
+    // Keep the user's literal text (including trailing zeroes) in the field.
+    if (previewEntry) {
+      const number = decimal(raw);
+      if (Number.isFinite(number) && (!rejectOutOfRange || number === clamp(number))) sample(clamp(number));
+      else if (gesture.current) sample(gesture.current.start);
+    }
+    draft.current = raw;
+    setText(raw);
+  }
+
   function finish(commit) {
     const active = gesture.current;
     gesture.current = null;
     pointer.current = null;
     keys.current.clear();
     if (active) {
+      if (previewEntry) clearText();
       const changed = commit && active.value !== active.start;
       setRequest(changed ? { value: active.value, released: true } : active.previous);
       onInteractionEnd?.(changed);
@@ -145,7 +160,7 @@ export default function WareNumberField({
       event.preventDefault();
       finish(event.key === 'Enter');
       input.current.blur();
-    } else if (pointer.current || gesture.current) {
+    } else if (pointer.current || (gesture.current && (!previewEntry || draft.current === null))) {
       if (event.key !== 'Tab') event.preventDefault();
     }
   }
@@ -154,9 +169,13 @@ export default function WareNumberField({
   return (
     <NumberField.Root className="ware-number" id={id} value={Number.isFinite(parsed) ? parsed : shown}
       min={min} max={max} step={step} smallStep={smallStep} largeStep={largeStep}
-      disabled={disabled} data-adjusting={request && !request.released ? '' : undefined}
-      onValueChange={(next, details) => { if (details.reason === 'keyboard') sample(next); }}>
-      <label htmlFor={id} title={resettable ? 'Double-click to reset to ' + resetValue + ' ' + unit : undefined}
+      disabled={disabled} data-adjusting={request && !request.released && !(previewEntry && text !== null) ? '' : undefined}
+      onValueChange={(next, details) => {
+        if (details.reason !== 'keyboard') return;
+        if (previewEntry) clearText();
+        sample(next);
+      }}>
+      <label htmlFor={id} title={resettable ? 'Double-click to reset to ' + resetValue + (unit ? ' ' + unit : '') : undefined}
         onDoubleClick={() => { if (resettable) { clearText(); submit(resetValue); } }}>
         {label}
       </label>
@@ -172,15 +191,11 @@ export default function WareNumberField({
       </button>}
       <div className="ware-number-box" onPointerDown={down} onPointerMove={move}
         onPointerUp={up} onPointerCancel={up} onLostPointerCapture={up}>
-        <NumberField.Input ref={input} role="spinbutton" aria-label={label + ' (' + unit + ')'}
+        <NumberField.Input ref={input} role="spinbutton" aria-label={unit ? label + ' (' + unit + ')' : label}
           aria-valuemin={min} aria-valuemax={max} aria-valuenow={Number.isFinite(parsed) ? parsed : undefined}
           value={text ?? shown ?? ''} inputMode={min < 0 ? 'text' : 'decimal'} placeholder="Unavailable"
           onFocus={event => event.target.select()}
-          onChange={event => {
-            event.preventBaseUIHandler();
-            draft.current = event.target.value;
-            setText(event.target.value);
-          }}
+          onChange={type}
           onPaste={event => event.preventBaseUIHandler()}
           onBlur={() => finish(true)}
           onKeyDown={keyDown}

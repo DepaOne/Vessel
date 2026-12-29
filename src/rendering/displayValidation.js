@@ -1,5 +1,6 @@
 import { MAX_EDITOR_SAMPLE_WORK } from '../utils/profileLimits';
 import { finalSectors } from './displayTreatments';
+import { validInsideSpan } from './solidMesh';
 
 const finite = Number.isFinite;
 
@@ -204,6 +205,7 @@ export function validateDisplay(p, spec, measurements) {
     const plan = displayPlan(count, spec);
     if (!plan) return false;
     if (p.sectors !== plan.sectors || !validMesh(p, plan) || !fitsSection(p, displayBasis(measurements).bounds)) return false;
+    if (spec.mode === 'surface' && !validInsideSpan(p, measurements)) return false;
     const buffers = displayTransfers(p);
     return new Set(buffers).size === buffers.length;
   } catch {

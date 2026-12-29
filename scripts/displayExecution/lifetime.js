@@ -166,8 +166,12 @@ async function exercise() {
     setControl('height', 95);
     await ready();
     check(number('height') === 95, 'Height edit failed');
-    select('Surface');
+    select('Solid');
     await ready();
+    button('Porcelain 01').click();
+    await ready();
+    check(!view().querySelector('.preview-stale') &&
+      document.querySelector('#porcelain-01').getAttribute('aria-pressed') === 'true', 'Solid lens unavailable');
     select('Technical');
     await ready();
     check(live.composers === 1, 'Expected one technical composer');

@@ -15,13 +15,15 @@ export default function Cylinder({
   technicalGrainScale = 0.8, technicalStippleDensity = 4, technicalShadingStrength = 1,
   showFillLine = false, showDimensions = false, onDimensionsChange, fillLine = null,
   roughness, zoom = 1, customProfile = null, sectionKind, preserveDraftView = false,
-  opacity = 0.8, metalness = 0.1, materialRoughness = 0.8, flatShading = false
+  opacity = 0.8, solid, lighting
 }) {
   const mountRef = useRef(null);
   const overlay = useRef(null);
   const runtimeRef = useRef(null);
   const installed = useRef(null);
   const [failure, setFailure] = useState(null);
+  const [degraded, setDegraded] = useState(false);
+  const lastFallback = useRef(false);
 
   // Explicit null is an empty scene, including while the first reply is pending.
   const prepared = display !== undefined;
@@ -36,15 +38,20 @@ export default function Cylinder({
   // Live Technical colour changes update the existing ink and outline in place.
   const materialColor = mode === 'technical' ? undefined : strokeColor;
   const style = useMemo(() => ({ renderMode: mode, strokeColor: materialColor, technicalGrainIntensity, technicalGrainScale,
-    technicalStippleDensity, technicalShadingStrength, opacity, metalness, materialRoughness, flatShading }),
+    technicalStippleDensity, technicalShadingStrength, opacity }),
   [mode, materialColor, technicalGrainIntensity, technicalGrainScale, technicalStippleDensity,
-    technicalShadingStrength, opacity, metalness, materialRoughness, flatShading]);
+    technicalShadingStrength, opacity]);
 
   useLayoutEffect(() => {
     const mount = mountRef.current;
     let runtime;
     try {
       runtime = createVesselScene(mount, (camera, presentation) => {
+        const fallback = !!presentation?.solid?.degraded;
+        if (fallback !== lastFallback.current) {
+          lastFallback.current = fallback;
+          setDegraded(fallback);
+        }
         if (!presentation?.guides || !presentation.dimensions) return;
         camera.updateMatrixWorld();
         const d = presentation.dimensions;
@@ -101,15 +108,18 @@ export default function Cylinder({
     const presentation = installed.current?.presentation;
     if (!presentation) return;
     presentation.guides = guides;
+    presentation.solid?.update(solid, lighting);
     presentation.setTechnicalColors(strokeColor || '#363636', technicalFillColor, technicalStippleColor);
     presentation.setFillVisible(!!current && showFillLine);
     runtimeRef.current.setFraming({ ...presentation.frame, ordered: presentation.ordered, zoom, preserveDraftView });
   });
 
   return (
-    <div className="vessel-viewport">
+    <div className="vessel-viewport" data-solid-light={mode === 'surface' ? lighting?.preset : undefined}>
       <div ref={mountRef} className="vessel-canvas" />
       {failure && <p className="preview-stale" role="alert">{failure}</p>}
+      {!failure && degraded && mode === 'surface' &&
+        <p className="preview-stale" role="status">Ceramic shading unavailable. Showing a basic matte finish.</p>}
       <DimensionOverlay ref={overlay} height={labels?.height ?? 0} diameter={labels?.diameter ?? 0}
         label={prepared ? dimensionLabel(labels?.basis) : ''} visible={guides} />
       <div className="camera-controls" role="group" aria-label="Camera view">

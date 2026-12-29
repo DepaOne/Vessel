@@ -15,6 +15,7 @@ import * as defaultProfile from '../utils/defaultCupProfile';
 import * as customProfile from '../utils/customProfileCapacity';
 import { prepareDisplay } from './displayPreparation';
 import { measurementDesign } from '../testFixtures/ordered/integrationProfiles';
+import { porcelain01, terracotta01 } from '../domain/solidLooks';
 
 jest.mock('three', () => ({ ...jest.requireActual('three'), WebGLRenderer: jest.fn() }));
 jest.mock('three/examples/jsm/controls/OrbitControls', () => ({ OrbitControls: jest.fn() }));
@@ -53,11 +54,189 @@ const presentation = () => ({ group: new THREE.Group(), dispose: jest.fn(), comp
 const design = { profile: { kind: 'sampled', sectionKind: 'complete-exterior', points: [{ x: 0, y: 0 }, { x: 32, y: 0 }, { x: 32, y: 60 }] }, dimensions: { height: 60, diameter: 64, thickness: 3, rimRadius: 0 } };
 const unified = () => immutableGeometrySnapshot(deriveDesignGeometry(design));
 
-function packet(source, mode) {
+function packet(source, mode, roughness = .05) {
   const result = deriveDesignGeometry(source);
-  const payload = prepareDisplay(result, { mode, roughness: 0.05, quality: 'full' });
+  const payload = prepareDisplay(result, { mode, roughness, quality: 'full' });
   return { freshness: 'current', measurements: result.physicalMeasurements, payload };
 }
+
+function solidView() {
+  const display = packet(design, 'surface', 0);
+  const view = render(<Cylinder display={display} showDimensions />);
+  const renderer = latest(THREE.WebGLRenderer);
+  renderer.debug = { onShaderError: jest.fn() };
+  act(tick);
+  const scene = renderer.render.mock.calls.at(-1)[0];
+  const group = scene.children.find(object => object.isGroup);
+  const [mesh, ground] = group.children;
+  return { display, view, renderer, scene, group, mesh, ground };
+}
+
+test('an exterior has no false lining or shadow and recovers on the same Solid mesh', () => {
+  const { display, view, mesh, ground } = solidView();
+  const open = packet(measurementDesign('flare', { rimRadius: 3 }), 'surface', 0);
+  expect(open.payload.kind).toBe('exterior');
+  view.rerender(<Cylinder display={open} />);
+  expect(mesh.material.side).toBe(THREE.FrontSide);
+  expect(ground.visible).toBe(false);
+  expect(mesh.geometry.attributes.wareInside.array.every(value => value === 0)).toBe(true);
+  view.rerender(<Cylinder display={display} />);
+  expect(mesh.material.side).toBe(THREE.DoubleSide);
+  expect(ground.visible).toBe(true);
+});
+
+test('Porcelain 01 maps display units once and reuses the current mesh and actual viewing angle', () => {
+  const { display, view, renderer, mesh, ground } = solidView();
+  const { geometry, material } = mesh, u = material.uniforms;
+  const section = geometry.attributes.wareSectionMM;
+  const camera = latest(OrbitControls).object;
+  camera.rotation.set(-33 * Math.PI / 180, 0, 0);
+  const piece = { ...porcelain01.piece, customColor: '#0011ff' };
+  let target = null;
+  Object.assign(renderer, {
+    capabilities: { maxTextureSize: 4096 },
+    getSize: size => size.set(800, 600), getDrawingBufferSize: size => size.set(800, 600),
+    getRenderTarget: () => target, setRenderTarget: next => { target = next; }
+  });
+  view.rerender(<Cylinder display={display} solid={piece} lighting={porcelain01.lighting} />);
+  act(tick);
+  expect(u.elevation.value).toBeCloseTo(.575958653, 8);
+  expect(Math.atan2(u.lightRotation.value.y, u.lightRotation.value.x)).toBeCloseTo(-.20943951, 8);
+  expect([u.exposure.value, u.grain.value, u.wheelAmount.value]).toEqual([-.1, 3, .44]);
+  expect([ground.visible, u.lighting.value, u.finish.value, u.cavity.value]).toEqual([true, 0, 0, 1]);
+  expect(u.tone.value.toArray()).toEqual([1.97, -1, .1, .31]);
+  expect(u.grade.value.toArray()).toEqual([-.89, 1.19]);
+  expect(u.tint.value.toArray()).toEqual([0, 17 / 255, 1]);
+  expect(target).toBeNull();
+  const lighting = { ...porcelain01.lighting, exposure: 4, lightSoftness: -100, haze: 0, blurPx: 0 };
+  view.rerender(<Cylinder display={display} solid={{ ...piece, grainStrength: 2.5, wheelMarks: 0 }} lighting={lighting} />);
+  act(tick);
+  expect([u.exposure.value, u.grain.value, u.wheelAmount.value]).toEqual([4, 2.5, 0]);
+  expect(u.tone.value.toArray()).toEqual([1.97, -1, 0, -1]);
+  expect(mesh.geometry).toBe(geometry);
+  expect(mesh.material).toBe(material);
+  expect(mesh.geometry.attributes.wareSectionMM).toBe(section);
+});
+
+test('Terracotta 01 preserves the custom sRGB values and adjusts the particle field on the same mesh', () => {
+  const { display, view, mesh, ground } = solidView();
+  const { geometry, material } = mesh, u = material.uniforms;
+  const params = u.particleParams.value;
+  const apply = piece => view.rerender(<Cylinder display={display} solid={piece} lighting={terracotta01.lighting} />);
+  apply(terracotta01.piece);
+  expect([ground.visible, u.finish.value, u.lighting.value]).toEqual([true, 5, 0]);
+  expect(u.tint.value.toArray()).toEqual([135 / 255, 53 / 255, 33 / 255]);
+  const tone = u.tone.value.toArray(), grade = u.grade.value.toArray();
+  [.9408594, -.7625781, .1479726, -1].forEach((value, i) => expect(tone[i]).toBeCloseTo(value, 12));
+  [-.0612109, 1.4401953].forEach((value, i) => expect(grade[i]).toBeCloseTo(value, 12));
+  expect(u.exposure.value).toBe(-.49664);
+  expect(u.lightRotation.value.angle()).toBeCloseTo(2 * Math.PI - Math.PI / 15, 12);
+  expect(u.wheelAmount.value).toBeCloseTo(.4617578, 12);
+  expect(u.grain.value).toBe(3);
+  expect(params.toArray()).toEqual([.8, 0]);
+  for (const [grainStrength, particleSize, particleDensity] of [[0, .05, 30], [10, 4, 30], [6, 1.8, 14]]) {
+    apply({ ...terracotta01.piece, grainStrength, particleSize, particleDensity });
+    expect(u.grain.value).toBe(grainStrength);
+    expect(params.toArray()).toEqual([particleSize, particleDensity]);
+    expect(mesh.geometry).toBe(geometry);
+    expect(mesh.material).toBe(material);
+  }
+  for (const [grain, strength] of [[1, .01], [100, 1], [125, 1.25], [300, 3]]) {
+    apply({ finish: 'porcelain', customColor: '#ffffff', grain });
+    expect(u.grain.value).toBe(strength);
+    expect(params.toArray()).toEqual([.8, 0]);
+  }
+});
+
+test('Solid updates finish, grain, lighting and shadows on the bound mesh without disturbing the view', () => {
+  const { display, view, scene, group, mesh, ground } = solidView();
+  const controls = latest(OrbitControls);
+  controls.object.position.set(145, 40, 173);
+  controls.target.set(-2, 3, 0);
+  const { geometry, material } = mesh;
+  const u = material.uniforms;
+  expect(geometry.attributes.position.array).toBe(display.payload.position);
+  expect(geometry.attributes.wareInside.count).toBe(geometry.attributes.position.count);
+  expect(material.transparent).toBe(false);
+  expect(material.toneMapped).toBe(false);
+  expect(ground.material.uniforms.lightRotation).toBe(u.lightRotation);
+  expect(ground.position.y).toBeLessThan(geometry.boundingBox.min.y);
+  expect(ground.visible).toBe(true);
+  expect(u.sizeMM.value.toArray()).toEqual([32, 60, 32]);
+  expect(u.finish.value).toBe(0);
+  expect(u.grain.value).toBe(1);
+  expect(scene.background.getHexString()).toBe('f2f1ed');
+  const released = [geometry, material, ground.geometry, ground.material].map(resource => jest.spyOn(resource, 'dispose'));
+  const solid = { finish: 'custom', customColor: '#336699', grain: 125 };
+  const lighting = { preset: 'gallery', direction: 90, exposure: -.5, shadows: false };
+  view.rerender(<Cylinder display={display} solid={solid} lighting={lighting} showDimensions />);
+  expect(scene.background.getHexString()).toBe('252524');
+  expect(ground.material.uniforms.paper.value.toArray().map(x => Math.round(x * 255))).toEqual([37, 37, 36]);
+  expect(ground.visible).toBe(false);
+  expect(u.lighting.value).toBe(2);
+  expect(u.exposure.value).toBe(-.5);
+  expect(u.lightRotation.value.x).toBeCloseTo(0);
+  expect(u.lightRotation.value.y).toBeCloseTo(1);
+  expect(u.tint.value.toArray()).toEqual([.2, .4, .6]);
+  view.rerender(<Cylinder display={display} solid={solid} lighting={{ preset: 'daylight' }} showDimensions />);
+  act(tick);
+  expect(scene.background.getHexString()).toBe('f3f5f6');
+  expect(ground.visible).toBe(true);
+  expect(u.lighting.value).toBe(1);
+  expect(u.exposure.value).toBe(0);
+  expect(u.finish.value).toBe(5);
+  expect(u.grain.value).toBe(1.25);
+  expect(group.children[0]).toBe(mesh);
+  expect(mesh.geometry).toBe(geometry);
+  expect(mesh.material).toBe(material);
+  expect(group.children[1]).toBe(ground);
+  expect(controls.object.position.toArray()).toEqual([145, 40, 173]);
+  expect(controls.target.toArray()).toEqual([-2, 3, 0]);
+  expect(OrbitControls).toHaveBeenCalledTimes(1);
+  expect(THREE.WebGLRenderer).toHaveBeenCalledTimes(1);
+  expect(EffectComposer).not.toHaveBeenCalled();
+  released.forEach(dispose => expect(dispose).not.toHaveBeenCalled());
+  view.rerender(<Cylinder display={packet(design, 'wireframe')} />);
+  expect(scene.background).toBeNull();
+  expect(controls.enablePan).toBe(false);
+  view.unmount();
+  released.forEach(dispose => expect(dispose).toHaveBeenCalledTimes(1));
+});
+
+test.each(['debug callback', 'thrown link error'])('Solid recovers from a shader %s and releases each resource once', failure => {
+  const { display, view, renderer, group, mesh, ground } = solidView();
+  const { geometry, material } = mesh;
+  const originalHandler = renderer.debug.onShaderError;
+  const disposed = [material, ground.geometry, ground.material].map(resource => jest.spyOn(resource, 'dispose'));
+  const releaseMesh = jest.spyOn(geometry, 'dispose');
+  renderer.render.mockClear().mockImplementationOnce(() => {
+    if (failure === 'debug callback') renderer.debug.onShaderError();
+    else throw Error('WebGL linkProgram failed');
+  });
+  act(tick);
+  expect(renderer.render).toHaveBeenCalledTimes(2);
+  expect(renderer.debug.onShaderError).toBe(originalHandler);
+  expect(originalHandler).not.toHaveBeenCalled();
+  expect(mesh.material.isMeshStandardMaterial).toBe(true);
+  expect(mesh.geometry).toBe(geometry);
+  expect(group.children).not.toContain(ground);
+  disposed.forEach(dispose => expect(dispose).toHaveBeenCalledTimes(1));
+  expect(releaseMesh).not.toHaveBeenCalled();
+  act(tick);
+  expect(screen.getByRole('status')).toHaveTextContent('basic matte finish');
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(screen.getByRole('img', { name: /Overall height 60.0/ })).toBeInTheDocument();
+  const matte = mesh.material;
+  const releaseMatte = jest.spyOn(matte, 'dispose');
+  const solid = { finish: 'custom', customColor: '#2951b4', grain: 0 };
+  view.rerender(<Cylinder display={display} solid={solid} showDimensions />);
+  expect(mesh.material).toBe(matte);
+  expect(matte.color.getHexString()).toBe('2951b4');
+  expect(THREE.WebGLRenderer).toHaveBeenCalledTimes(1);
+  view.unmount();
+  [...disposed, releaseMesh, releaseMatte].forEach(dispose => expect(dispose).toHaveBeenCalledTimes(1));
+  expect(callbacks.size).toBe(0);
+});
 
 test('prepared display binds transferred arrays, preserves technical passes, and clears stale labels and resources', () => {
   const initial = packet(measurementDesign('lowerReturn'), 'technical');
@@ -144,6 +323,26 @@ test('a failed draw clears the presentation and leaves the same scene available 
   view.unmount();
   expect(callbacks.size).toBe(0);
   observers.forEach(observer => expect(observer.disconnect).toHaveBeenCalledTimes(1));
+});
+
+test('Solid keeps a panned target through resize and profile changes until Fit', () => {
+  const mount = mountElement(), runtime = createVesselScene(mount, jest.fn());
+  const { controls, camera } = runtime;
+  runtime.setPresentation({ ...presentation(), solid: { background: new THREE.Color() } });
+  const config = { height: 60, diameter: 64, zoom: 1, ordered: true, preserveDraftView: true };
+  runtime.setFraming(config);
+  controls.target.set(12, -2, 5);
+  camera.position.add(controls.target);
+  const position = camera.position.clone();
+  Object.defineProperty(mount, 'clientWidth', { value: 720 });
+  observers[0].callback();
+  expect(camera.position.distanceTo(position)).toBeLessThan(1e-8);
+  runtime.setFraming({ ...config, height: 75 });
+  expect(controls.target.toArray()).toEqual([12, -2, 5]);
+  expect(camera.position.distanceTo(position)).toBeLessThan(1e-8);
+  runtime.setView('fit');
+  expect(controls.target.length()).toBe(0);
+  runtime.dispose();
 });
 
 test('scene, controls, orbit and dolly survive replacements; zoom/resize obey existing framing and cleanup is bounded', () => {

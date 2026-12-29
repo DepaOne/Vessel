@@ -5,6 +5,7 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass';
 import { createTechnicalStippleMaterial, updateStippleScale } from './technicalStippleMaterial';
 import { disposePresentation } from './vesselScene';
+import { createSolidSurface } from './solidSurface';
 
 function addOutline(presentation, { scene, camera, renderer }, mount, mesh, strokeColor) {
   const composer = presentation.composer = new EffectComposer(renderer);
@@ -37,8 +38,7 @@ function fillGeometry(line, centerY) {
 // Keep the mesh instance selected by OutlinePass and all render targets live.
 export function createVesselPresentation(runtime, mount, {
   renderMode, strokeColor, technicalGrainIntensity = 1, technicalGrainScale = 0.8,
-  technicalStippleDensity = 4, technicalShadingStrength = 1, opacity = 0.8, metalness = 0.1,
-  materialRoughness = 0.8, flatShading = false
+  technicalStippleDensity = 4, technicalShadingStrength = 1, opacity = 0.8
 }, initial) {
   const group = new THREE.Group();
   const ink = () => new THREE.LineBasicMaterial({ color: strokeColor || 0x363636, transparent: opacity < 1, opacity });
@@ -59,11 +59,12 @@ export function createVesselPresentation(runtime, mount, {
     dispose() {
       if (disposed) return;
       disposed = true;
+      presentation.solid?.dispose();
       disposePresentation(group, base ? [base] : [], presentation.composer);
     }
   };
 
-  function replace({ geometry, edges, frame, ordered, dimensions, shaderScale, centerY, fillLine }) {
+  function replace({ geometry, edges, frame, ordered, dimensions, shaderScale, centerY, fillLine, solidMeta, exteriorOnly }) {
     base?.dispose();
     base = geometry;
     Object.assign(presentation, { frame, ordered, dimensions });
@@ -81,11 +82,8 @@ export function createVesselPresentation(runtime, mount, {
       mesh.geometry = geometry;
       if (technical) updateStippleScale(mesh.material.uniforms, shaderScale, technicalGrainScale);
     } else if (renderMode === 'surface') {
-      mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({
-        color: strokeColor || 0x888888, metalness, roughness: materialRoughness,
-        side: THREE.DoubleSide, transparent: opacity < 1, opacity, flatShading
-      }));
-      group.add(mesh);
+      presentation.solid = createSolidSurface(group, geometry);
+      mesh = presentation.solid.mesh;
     } else if (technical) {
       mesh = new THREE.Mesh(geometry, createTechnicalStippleMaterial({
         ...shaderScale, dotSize: technicalGrainScale, density: technicalStippleDensity,
@@ -94,6 +92,7 @@ export function createVesselPresentation(runtime, mount, {
       group.add(mesh);
       outline = addOutline(presentation, runtime, mount, mesh, strokeColor);
     }
+    presentation.solid?.replace(solidMeta, exteriorOnly, ring);
     if (lines) {
       lines.geometry.dispose();
       lines.geometry = edges;

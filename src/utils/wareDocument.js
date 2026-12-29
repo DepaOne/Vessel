@@ -5,10 +5,11 @@ import { sampleEditorProfile, validateEditorModel } from './editableProfile';
 import { MAX_PROFILE_SOURCE_POINTS } from './profileLimits';
 import { profilesAgree, getDesignProfilePoints } from '../domain/designProfile';
 import { validConstruction } from '../domain/profileConstruction';
+import { validSolidAppearance } from '../domain/solidAppearance';
 export { profilesAgree } from '../domain/designProfile';
 
 export const WARE_TYPE = 'ware-project';
-export const WARE_VERSION = 4;
+export const WARE_VERSION = 5;
 const usesDrawingTools = design => design.preferences?.construction !== undefined ||
   design.profile?.editor?.datum !== undefined ||
   design.profile?.editor?.anchors.some(anchor => anchor.behavior !== undefined);
@@ -23,7 +24,8 @@ export function versionDocument(doc) {
   let version = doc.version;
   for (const design of Object.values(doc.designs)) {
     const { dimensions, dimensionLocks } = design;
-    if (usesDrawingTools(design)) version = WARE_VERSION;
+    if (design.material?.solid !== undefined) version = WARE_VERSION;
+    else if (usesDrawingTools(design)) version = Math.max(version, 4);
     else if ('rimRoundness' in dimensions || dimensionLocks) version = Math.max(version, 3);
     else if (hasTermination(dimensions)) version = Math.max(version, 2);
   }
@@ -117,7 +119,7 @@ export function validateSource(s) {
   }
 }
 export function validateDocument(doc) {
-  if (!object(doc) || doc.type !== WARE_TYPE || ![ORIGINAL_VERSION, 2, 3, WARE_VERSION].includes(doc.version)) fail('unsupported format or version');
+  if (!object(doc) || doc.type !== WARE_TYPE || ![ORIGINAL_VERSION, 2, 3, 4, WARE_VERSION].includes(doc.version)) fail('unsupported format or version');
   keys(doc,['type','version','id','name','units','designs','placements','workspace','migration']);
   keys(doc.units,['length','volume']);
   if (doc.migration !== undefined) { keys(doc.migration,['type','version']); if (doc.migration.type !== 'vessel-project' || !Number.isInteger(doc.migration.version) || doc.migration.version < 1 || doc.migration.version > 6) fail('migration provenance'); }
@@ -132,7 +134,11 @@ export function validateDocument(doc) {
     }
     keys(d.preferences,['mirror','lockRight','preserveProfileProportions','construction']);
     if ('construction' in d.preferences && !validConstruction(d.preferences.construction)) fail('construction references');
-    keys(d.material,['opacity','metalness','roughness','flatShading']);
+    keys(d.material,['opacity','metalness','roughness','flatShading','solid']);
+    if ('solid' in d.material) {
+      if (doc.version < 5) fail('Solid appearance requires Ware v5');
+      if (!validSolidAppearance(d.material.solid)) fail('Solid appearance');
+    }
     validateParameters(d.dimensions); validateSource(d.profile);
     if (doc.version < 4 && usesDrawingTools(d)) fail('drawing tools require Ware v4');
     if (doc.version < 3 && 'rimRoundness' in d.dimensions) fail('rim roundness requires Ware v3');
@@ -177,6 +183,7 @@ function stateFromValidatedDocument(document) {
   }
   return { ...state, ...terminationFields(d.dimensions), ...(d.dimensionLocks && { dimensionLocks: clone(d.dimensionLocks) }),
     ...(d.preferences.construction && { construction: clone(d.preferences.construction) }),
+    ...(d.material.solid && { solid: clone(d.material.solid) }),
     sectionKind:s.sectionKind, document };
 }
 const editorCoordinates = editor => editor && ({ mirror:editor.mirror, lockRight:editor.lockRight,
@@ -187,6 +194,13 @@ export function updateDocument(previous, state) {
   const designId = previous ? doc.placements.find(p => p.id === doc.workspace.activePlacementId).designId : id();
   if (!previous) { doc.placements.push({id:id(),designId,x:0,y:0}); doc.workspace.activePlacementId=doc.placements[0].id; }
   const persisted = serializeProject(state);
+  // Keep the legacy Vessel codec and the old material values independent of
+  // optional Ware finish data, including on updates from older state callers.
+  const solid = state.solid === undefined ? doc.designs[designId]?.material.solid : state.solid;
+  if (solid !== undefined) {
+    if (!validSolidAppearance(solid)) fail('Solid appearance');
+    persisted.material.solid = clone(solid);
+  }
   // The legacy Vessel v6 codec has no termination field. Keep this extension
   // at the Ware boundary without redefining any of the historical formats.
   Object.assign(persisted.dimensions, terminationFields(doc.designs[designId]?.dimensions), terminationFields(state));

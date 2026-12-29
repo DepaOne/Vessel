@@ -1,10 +1,11 @@
 import defaultProject from '../testFixtures/step0/default.json';
 import editableProject from '../testFixtures/step0/editable.json';
 import legacyProject from '../testFixtures/step0/legacy.json';
-import { readProject, updateDocument, documentToState, validateDocument, versionDocument } from './wareDocument';
+import { readProject, updateDocument, documentToState, validateDocument, versionDocument, WARE_VERSION } from './wareDocument';
 import { deserializeProject } from './saveLoad';
 import { sampleEditorProfile } from './editableProfile';
 import { createConstruction } from '../domain/profileConstruction';
+import { defaultSolidAppearance, getSolidAppearance, solidFinishes } from '../domain/solidAppearance';
 const copy = x => JSON.parse(JSON.stringify(x));
 const design = doc => doc.designs[doc.placements[0].designId];
 
@@ -86,7 +87,7 @@ test('multiple designs and placements survive editing the active design', () => 
 });
 
 test.each([
-  ['future version', d => { d.version=5; }],
+  ['future version', d => { d.version=WARE_VERSION + 1; }],
   ['unknown field', d => { d.mesh={}; }],
   ['units', d => { d.units.length='in'; }],
   ['negative height', d => { design(d).dimensions.height=-1; }],
@@ -227,5 +228,68 @@ test('malformed and duplicate drawing references are rejected on load', () => {
     { rows: 1.5 }, { snap: {} }, { width: 0 }, { transientSelection: [] }]) {
     design(document).preferences.construction = { ...createConstruction(), ...changes };
     expect(() => readProject(document)).toThrow('construction references');
+  }
+});
+
+test('legacy finish interpretation leaves all older Ware and Vessel source values untouched', () => {
+  const legacy = { ...editableProject, material: { opacity: .25, metalness: .95, roughness: .04, flatShading: true } };
+  for (const [strokeColor, rgb] of [
+    ['#363636', null], ['#beF', '#bbeeff'], ['#f004', '#ff0000'], ['#6FA099', '#6fa099'], ['#263841aa', '#263841']
+  ]) {
+    const { document } = readProject({ ...legacy, theme: { ...legacy.theme, strokeColor } });
+    const expected = rgb ? { ...defaultSolidAppearance, finish: 'custom', customColor: rgb } : defaultSolidAppearance;
+    for (const version of [1, 2, 3, 4]) {
+      const input = { ...document, version };
+      const read = readProject(copy(input));
+      expect(getSolidAppearance(design(read.document), read.strokeColor)).toEqual(expected);
+      expect(read.document).toEqual(input);
+      expect(design(input).material).toEqual(legacy.material);
+      expect(updateDocument(read.document, read)).toEqual(input);
+    }
+  }
+});
+
+test('Ware v5 keeps finish, the separate custom colour and per-piece grain through ordinary edits', () => {
+  const prior = readProject(editableProject).document;
+  const second = { ...copy(design(prior)), id: 'second' };
+  second.preferences.construction = createConstruction();
+  prior.designs.second = second;
+  prior.placements.push({ id: 'other', designId: 'second', x: 30, y: -75 });
+  prior.version = 4;
+  let doc = prior;
+  for (const finish of Object.keys(solidFinishes)) {
+    const solid = { finish, customColor: '#012abf', grain: 178.625 };
+    doc = updateDocument(doc, { ...documentToState(doc), solid });
+    expect(doc.version).toBe(5);
+    expect(design(doc).material).toEqual({ ...design(prior).material, solid });
+    expect(design(doc).profile).toEqual(design(prior).profile);
+    expect(doc.designs.second).toEqual(second);
+    expect(doc.workspace).toEqual(prior.workspace);
+    const reopened = readProject(copy(doc));
+    expect(reopened.solid).toEqual(solid);
+    expect(getSolidAppearance(design(reopened.document), '#ffffff')).toEqual(solid);
+    expect(updateDocument(reopened.document, reopened)).toEqual(doc);
+    const downgraded = { ...doc, version: 4 };
+    expect(() => readProject(downgraded)).toThrow('Solid appearance requires Ware v5');
+  }
+  const changed = documentToState(doc);
+  delete changed.solid;
+  const updated = updateDocument(doc, { ...changed, thickness: 4 });
+  expect(design(updated).material).toEqual(design(doc).material);
+  expect(design(prior).material).not.toHaveProperty('solid');
+});
+
+test('invalid Solid records, accidental scene state and unsupported appearances fail validation', () => {
+  const { document } = readProject(defaultProject);
+  document.version = 5;
+  const solid = defaultSolidAppearance;
+  for (const value of [
+    null, undefined, [], {}, { ...solid, finish: 'constructor' }, { ...solid, finish: 'clay' },
+    { ...solid, grain: -1 }, { ...solid, grain: '1' }, { ...solid, grain: Infinity }, { ...solid, grain: 200.1 },
+    { ...solid, customColor: '#fff' }, { ...solid, customColor: '#ffffff00' }, { ...solid, customColor: 'red' },
+    { ...solid, lighting: 'gallery' }, { ...solid, disclosure: true }, { ...solid, exposure: 1 }
+  ]) {
+    design(document).material.solid = value;
+    expect(() => readProject(document)).toThrow('Solid appearance');
   }
 });

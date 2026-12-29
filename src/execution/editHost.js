@@ -10,10 +10,21 @@ import { createRimScrub } from './rimScrub';
 import { compatibleRim, roundnessPercent } from '../domain/rimRoundness';
 import { measureErrors } from '../domain/sizingVerification';
 import { defaultRoundnessLimit } from '../domain/defaultRim';
+import { validSolidAppearance } from '../domain/solidAppearance';
 
 let lifetimes = 0;
 const navigationKeys = new Set(['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight',
   'PageUp', 'PageDown', 'Home', 'End']);
+
+function validSolidOverrides(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const { grainStrength, wheelMarks, particleSize, particleDensity } = value;
+  return Object.keys(value).length === 4 &&
+    (grainStrength === null || (Number.isFinite(grainStrength) && grainStrength > 2 && grainStrength <= 10)) &&
+    Number.isFinite(wheelMarks) && wheelMarks >= 0 && wheelMarks <= 100 &&
+    Number.isFinite(particleSize) && particleSize >= .05 && particleSize <= 4 &&
+    Number.isFinite(particleDensity) && particleDensity >= 0 && particleDensity <= 30;
+}
 
 // Isolated main-thread owner. Only this host installs answers. A queued
 // command stores the intention until the preceding final has settled.
@@ -143,8 +154,14 @@ export function createEditHost({ design, document, lockedWorkingMl = null, requi
     }
     const job = createJob(subject, { ...ticket, startMeasurements: context === 'current' ? measurements : null });
     pending = job.ticket;
-    const current = () => !disposed && pending === job.ticket && session.current() === base &&
-      session.identity().publicationRevision === version.publicationRevision &&
+    // A finish can change while Open or Undo is still measuring. Keep the
+    // in-flight measurement only when every non-material input is identical.
+    const sameInputs = design => operation === 'measure' && design.profile === base.profile &&
+      design.dimensions === base.dimensions && design.dimensionLocks === base.dimensionLocks &&
+      design.preferences === base.preferences && session.lock() === ticket.lockedWorkingMl;
+    const current = () => !disposed && pending === job.ticket &&
+      ((session.current() === base && session.identity().publicationRevision === version.publicationRevision) ||
+        sameInputs(session.current())) &&
       (!editing || (draft === draftOwner && (queued ||
         (draft.model() === subject && draft.sequence() === modelSequence))));
     const delivered = (result, authority) => {
@@ -332,11 +349,25 @@ export function createEditHost({ design, document, lockedWorkingMl = null, requi
     invalidate();
     return dispatch('measure', session.current(), null, 'preview');
   }
+  // The inspector previews the gesture locally. Only its validated final value
+  // enters design history, with no invalidation of an accepted or pending view.
+  function setSolidAppearance(solid, overrides) {
+    if (gesture || (solid === undefined && overrides === undefined)) return false;
+    const value = solid === undefined ? undefined : { ...solid };
+    const local = overrides === undefined ? undefined : { ...overrides };
+    if ((value && !validSolidAppearance(value)) || (local && !validSolidOverrides(local))) return false;
+    return confirm(() => {
+      session.commitSolid(value, local);
+      publish();
+      return true;
+    });
+  }
   function restore(undo) {
     return confirm(() => {
-      invalidate();
       importReader = null;
       const label = session.restore(undo);
+      if (label === 'solid') { publish(); return true; }
+      invalidate();
       if (!label) { restoreCurrent(); return false; }
       transactionId++;
       if (label === 'construction') return restoreCurrent();
@@ -417,7 +448,7 @@ export function createEditHost({ design, document, lockedWorkingMl = null, requi
         gesture = draft = importReader = measurements = error = null;
         opening = true;
         session = createAcceptedSession({ document: parsed.document, requiresSaveAs: parsed.requiresSaveAs,
-          original: parsed.requiresSaveAs ? original : null, session: String(++sessionNumber) });
+          original: parsed.requiresSaveAs ? original : null, openedHandle: original, session: String(++sessionNumber) });
         publish();
         return true;
       }
@@ -451,7 +482,7 @@ export function createEditHost({ design, document, lockedWorkingMl = null, requi
   return {
     getSnapshot, setPresentation: settings => !disposed && view.set(settings),
     document: () => session?.document(), history: () => session?.history(), stats: scheduler.stats,
-    edit, beginGesture, measure, beginDraft, beginOpen, beginImport,
+    edit, beginGesture, measure, beginDraft, beginOpen, beginImport, setSolidAppearance,
     undo: () => restore(true), redo: () => restore(false),
     async saveSnapshot(destination) {
       if (disposed || draft || gesture || confirmed() || following || openReader) return { ok: false, reason: 'busy' };
